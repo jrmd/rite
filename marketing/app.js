@@ -1,6 +1,6 @@
 /* Rite standalone marketing site interactions */
 
-const DEFAULT_APP_URL = "https://app.blood-rite.org/";
+const DEFAULT_APP_URL = "http://127.0.0.1:4242/";
 
 const INSTALL_COMMANDS = {
   cli: "curl -fsSL https://blood-rite.org/install.sh | sh",
