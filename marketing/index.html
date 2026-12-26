@@ -71,9 +71,8 @@
         </a>
 
         <nav class="site-nav" aria-label="Primary">
-          <a href="#cli">Loop</a>
-          <a href="#playground">Playground</a>
           <a href="#tracks">Tracks</a>
+          <a href="#cli">Loop</a>
           <a href="http://127.0.0.1:4242/" data-app-link data-app-query="view=reference" data-rite-online hidden>Reference</a>
           <a href="https://blood-lang.org" target="_blank" rel="noopener noreferrer">Docs</a>
         </nav>
@@ -195,440 +194,9 @@
               <span>Open the learning app</span>
               <span aria-hidden="true">→</span>
             </a>
-            <a href="#playground" class="btn-ghost">
-              <span>Try the live playground</span>
+            <a href="#tracks" class="btn-ghost">
+              <span>Browse 90 lessons</span>
             </a>
-          </div>
-        </div>
-      </section>
-
-      <!-- Interactive CLI Ritual Stepper -->
-      <section class="section cli-section" id="cli" aria-labelledby="cli-title">
-        <div class="container">
-          <div class="section-head section-head-split">
-            <div>
-              <h2 id="cli-title" class="section-title">The Rite loop</h2>
-              <p class="section-sub">
-                Edit real Blood files in your editor. Click a step or replay the full ritual.
-              </p>
-            </div>
-            <button type="button" class="replay-btn" id="replay-demo-btn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                <path d="M3 3v5h5" />
-              </svg>
-              <span>Replay loop</span>
-            </button>
-          </div>
-
-          <!-- Clickable ritual stepper tabs -->
-          <div class="ritual-stepper" role="tablist" aria-label="Rite CLI ritual steps">
-            <button
-              type="button"
-              role="tab"
-              id="ritual-tab-init"
-              class="ritual-step is-active"
-              aria-selected="true"
-              aria-controls="terminal-panel"
-              data-ritual-step="init"
-            >
-              <span class="ritual-num">01</span>
-              <code class="ritual-cmd">rite init</code>
-              <span class="ritual-label">Scaffold workspace</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              id="ritual-tab-next"
-              class="ritual-step"
-              aria-selected="false"
-              aria-controls="terminal-panel"
-              data-ritual-step="next"
-            >
-              <span class="ritual-num">02</span>
-              <code class="ritual-cmd">rite next</code>
-              <span class="ritual-label">Open next ritual</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              id="ritual-tab-check"
-              class="ritual-step"
-              aria-selected="false"
-              aria-controls="terminal-panel"
-              data-ritual-step="check"
-            >
-              <span class="ritual-num">03</span>
-              <code class="ritual-cmd">rite check</code>
-              <span class="ritual-label">Verify &amp; sync XP</span>
-            </button>
-          </div>
-
-          <div class="loop-stage">
-            <div
-              class="terminal-window"
-              id="terminal-panel"
-              role="tabpanel"
-              aria-labelledby="ritual-tab-init"
-            >
-              <div class="terminal-bar">
-                <span class="terminal-title" id="terminal-title">zsh · ~/work/blood-type</span>
-                <span class="terminal-meta" id="terminal-status">step 01</span>
-              </div>
-              <pre class="terminal-body" id="terminal-body" aria-live="polite"></pre>
-            </div>
-
-            <aside class="sync-column" aria-label="Simulated browser sync notification">
-              <div class="sync-toast" id="sync-toast" aria-live="polite">
-                <div class="toast-head">
-                  <img
-                    src="./images/rite-logo.jpg"
-                    alt=""
-                    class="toast-logo"
-                    width="18"
-                    height="18"
-                  />
-                  <span class="toast-title">Live-synced to browser</span>
-                  <span class="toast-xp">+100 XP</span>
-                </div>
-                <p class="toast-lesson">core-setup-workflow passed all checks</p>
-                <div class="toast-meter" aria-hidden="true">
-                  <div class="toast-meter-fill" id="toast-meter-fill"></div>
-                </div>
-                <div class="toast-receipt">
-                  <span>SSE event · /api/events</span>
-                  <span>0 ms cloud hop</span>
-                </div>
-              </div>
-
-              <div class="loop-facts">
-                <div class="loop-fact-row">
-                  <span class="loop-fact-key">Stage</span>
-                  <code class="loop-fact-val" id="fact-stage">init workspace</code>
-                </div>
-                <div class="loop-fact-row">
-                  <span class="loop-fact-key">Files</span>
-                  <code class="loop-fact-val" id="fact-files">01-core-setup-workflow · .rite-workspace.json</code>
-                </div>
-                <div class="loop-fact-row">
-                  <span class="loop-fact-key">Compiler</span>
-                  <code class="loop-fact-val">blood 0.0.19 native</code>
-                </div>
-                <div class="loop-fact-row">
-                  <span class="loop-fact-key">Transport</span>
-                  <code class="loop-fact-val">127.0.0.1:4242 SSE</code>
-                </div>
-              </div>
-            </aside>
-          </div>
-        </div>
-      </section>
-
-      <!-- Live Interactive Playground -->
-      <section class="section playground-section" id="playground" aria-labelledby="playground-title">
-        <div class="container">
-          <div class="section-head">
-            <h2 id="playground-title" class="section-title">Try how Blood thinks</h2>
-            <p class="section-sub">
-              Four live labs from the curriculum. Zero install required.
-            </p>
-          </div>
-
-          <div class="pg-tabs" role="tablist" aria-label="Interactive Blood playground labs">
-            <button
-              type="button"
-              role="tab"
-              id="pg-tab-fluid"
-              class="pg-tab is-active"
-              aria-selected="true"
-              aria-controls="pg-panel-fluid"
-              data-pg-tab="fluid"
-            >
-              Fluid WASM
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="pg-tab-ownership"
-              class="pg-tab"
-              aria-selected="false"
-              aria-controls="pg-panel-ownership"
-              data-pg-tab="ownership"
-            >
-              Ownership
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="pg-tab-refinements"
-              class="pg-tab"
-              aria-selected="false"
-              aria-controls="pg-panel-refinements"
-              data-pg-tab="refinements"
-            >
-              Refinements
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="pg-tab-api"
-              class="pg-tab"
-              aria-selected="false"
-              aria-controls="pg-panel-api"
-              data-pg-tab="api"
-            >
-              APIs &amp; Edge
-            </button>
-          </div>
-
-          <!-- Panel 1: Fluid WASM -->
-          <div
-            class="pg-panel is-active"
-            id="pg-panel-fluid"
-            role="tabpanel"
-            aria-labelledby="pg-tab-fluid"
-            data-pg-panel="fluid"
-          >
-            <div class="pg-split pg-split-fluid">
-              <div class="fluid-stage-wrap">
-                <div class="fluid-hud-bar">
-                  <div class="fluid-modes" role="group" aria-label="Pointer force mode">
-                    <button type="button" class="mini-toggle is-active" data-fluid-mode="attract">Attract</button>
-                    <button type="button" class="mini-toggle" data-fluid-mode="repel">Repel</button>
-                    <button type="button" class="mini-toggle" data-fluid-mode="vortex">Vortex</button>
-                  </div>
-                  <div class="fluid-actions">
-                    <button type="button" class="mini-btn" id="fluid-pause-btn">Pause</button>
-                    <button type="button" class="mini-btn" id="fluid-reset-btn">Reset</button>
-                  </div>
-                </div>
-
-                <div class="fluid-canvas-frame">
-                  <canvas
-                    id="fluid-canvas"
-                    class="fluid-canvas"
-                    aria-label="Interactive stippled crimson particle fluid simulation. Click to splash or hold to drag."
-                  ></canvas>
-                  <div class="fluid-overlay-hint" aria-hidden="true">
-                    click to splash · hold to drag
-                  </div>
-                </div>
-
-                <div class="fluid-stats">
-                  <span class="stat-pill"><strong id="fluid-ms">0.16</strong> ms/tick</span>
-                  <span class="stat-pill is-bone"><strong>0</strong> allocs/tick</span>
-                  <span class="stat-pill"><strong>512</strong> particles (SoA)</span>
-                </div>
-                <p class="fluid-caption">
-                  Canvas preview of the Blood SoA kernel. Zero GC pauses per frame.
-                </p>
-              </div>
-
-              <div class="code-pane">
-                <div class="code-pane-bar">
-                  <span>wasm/fluid_kernel.blood</span>
-                  <span class="code-tag">wasm32-simd128</span>
-                </div>
-                <pre class="code-pre"><code><span class="tk-kw">const</span> N: <span class="tk-ty">u64</span> = <span class="tk-num">512</span>
-
-<span class="tk-attr">@export</span>(<span class="tk-str">"step"</span>)
-<span class="tk-kw">pub fn</span> <span class="tk-fn">step</span>(
-  <span class="tk-kw">mut</span> px: [<span class="tk-ty">f32</span>], <span class="tk-kw">mut</span> py: [<span class="tk-ty">f32</span>],
-  <span class="tk-kw">mut</span> vx: [<span class="tk-ty">f32</span>], <span class="tk-kw">mut</span> vy: [<span class="tk-ty">f32</span>],
-  dt: <span class="tk-ty">f32</span>, tx: <span class="tk-ty">f32</span>, ty: <span class="tk-ty">f32</span>,
-) {
-  <span class="tk-kw">for</span> i <span class="tk-kw">in</span> <span class="tk-num">0</span>..px.<span class="tk-fn">len</span>() {
-    <span class="tk-kw">let</span> dx = tx - px[i]
-    <span class="tk-kw">let</span> dy = ty - py[i]
-    <span class="tk-kw">let</span> inv = <span class="tk-num">1.0</span> / (dx*dx + dy*dy + <span class="tk-num">64.0</span>).<span class="tk-fn">sqrt</span>()
-    vx[i] = (vx[i] + dx * inv * <span class="tk-num">190.0</span> * dt) * <span class="tk-num">0.985</span>
-    vy[i] = (vy[i] + dy * inv * <span class="tk-num">190.0</span> * dt) * <span class="tk-num">0.985</span>
-    px[i] += vx[i] * dt
-    py[i] += vy[i] * dt
-  }
-}</code></pre>
-                <p class="code-note">
-                  Flat static arrays live in linear WASM memory. Zero GC pauses on every frame.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Panel 2: Ownership -->
-          <div
-            class="pg-panel"
-            id="pg-panel-ownership"
-            role="tabpanel"
-            aria-labelledby="pg-tab-ownership"
-            data-pg-panel="ownership"
-            hidden
-          >
-            <div class="pg-controls-row">
-              <div class="segmented" role="group" aria-label="Ownership mode">
-                <button type="button" class="seg-btn is-active" data-own-mode="move">Move</button>
-                <button type="button" class="seg-btn" data-own-mode="clone">Clone</button>
-                <button type="button" class="seg-btn" data-own-mode="borrow">Borrow</button>
-              </div>
-              <span class="verdict-stamp is-error" id="own-verdict">use_after_move</span>
-            </div>
-
-            <div class="pg-split pg-split-own">
-              <div class="code-pane">
-                <div class="code-pane-bar">
-                  <span id="own-file">ownership_move.blood</span>
-                  <span class="code-tag" id="own-tag">compile error</span>
-                </div>
-                <pre class="code-pre" id="own-code"></pre>
-                <p class="code-note" id="own-diag"></p>
-              </div>
-
-              <div class="memory-viz">
-                <div class="mem-col">
-                  <div class="mem-col-head">
-                    <span>Stack frame</span>
-                    <span>24-byte header { ptr, len, cap }</span>
-                  </div>
-                  <div class="mem-slots" id="own-stack"></div>
-                </div>
-                <div class="mem-col">
-                  <div class="mem-col-head">
-                    <span>Heap buffer</span>
-                    <span>0 refcount ops</span>
-                  </div>
-                  <div class="mem-slots" id="own-heap"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Panel 3: Refinements -->
-          <div
-            class="pg-panel"
-            id="pg-panel-refinements"
-            role="tabpanel"
-            aria-labelledby="pg-tab-refinements"
-            data-pg-panel="refinements"
-            hidden
-          >
-            <div class="refine-grid">
-              <div class="refine-controls">
-                <div class="refine-decl">
-                  <span class="tk-kw">type</span> <span class="tk-ty">Month</span> = <span class="tk-ty">u8</span> <span class="tk-kw">where</span> self &gt;= <span class="tk-num">1</span> &amp;&amp; self &lt;= <span class="tk-num">12</span>
-                </div>
-
-                <div class="refine-input-row">
-                  <label class="refine-label" for="month-input">Literal value</label>
-                  <input
-                    id="month-input"
-                    type="number"
-                    class="refine-input"
-                    value="13"
-                    step="1"
-                    inputmode="numeric"
-                  />
-                  <label class="runtime-toggle">
-                    <input type="checkbox" id="month-runtime-toggle" />
-                    <span>runtime var</span>
-                  </label>
-                </div>
-
-                <div class="preset-row" aria-label="Quick test values">
-                  <button type="button" class="mini-btn" data-month-preset="0">0</button>
-                  <button type="button" class="mini-btn" data-month-preset="1">1</button>
-                  <button type="button" class="mini-btn" data-month-preset="6">6</button>
-                  <button type="button" class="mini-btn" data-month-preset="12">12</button>
-                  <button type="button" class="mini-btn is-active" data-month-preset="13">13</button>
-                </div>
-
-                <div class="refine-verdict-box" id="refine-verdict-box">
-                  <span class="refine-stamp is-error" id="refine-stamp">DOES NOT COMPILE</span>
-                  <p class="refine-reason" id="refine-reason">
-                    Cannot prove 13 &lt;= 12 at compile time.
-                  </p>
-                </div>
-              </div>
-
-              <div class="code-pane">
-                <div class="code-pane-bar">
-                  <span>refined_month.blood</span>
-                  <span class="code-tag" id="refine-tag">solver rejected</span>
-                </div>
-                <pre class="code-pre" id="refine-code"></pre>
-                <p class="code-note" id="refine-note">
-                  Invalid months are rejected before your binary ever exists.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Panel 4: APIs & Edge -->
-          <div
-            class="pg-panel"
-            id="pg-panel-api"
-            role="tabpanel"
-            aria-labelledby="pg-tab-api"
-            data-pg-panel="api"
-            hidden
-          >
-            <div class="pg-controls-row">
-              <div class="segmented" role="group" aria-label="Deployment target">
-                <button type="button" class="seg-btn is-active" data-api-target="native">Artery Routes</button>
-                <button type="button" class="seg-btn" data-api-target="wasm">CF Worker WASM</button>
-              </div>
-              <span class="api-meta-badge" id="api-target-badge">bsqlite WAL · 0.3 ms</span>
-            </div>
-
-            <div class="api-split">
-              <div class="api-client">
-                <div class="api-route-row">
-                  <button type="button" class="route-btn is-active" data-api-route="get">
-                    <span class="http-verb">GET</span>
-                    <span>/todos</span>
-                  </button>
-                  <button type="button" class="route-btn" data-api-route="post">
-                    <span class="http-verb is-post">POST</span>
-                    <span>/todos</span>
-                  </button>
-                  <button type="button" class="route-btn" data-api-route="missing">
-                    <span class="http-verb is-miss">GET</span>
-                    <span>/missing</span>
-                  </button>
-                </div>
-
-                <div class="api-post-bar" id="api-post-bar" hidden>
-                  <label for="api-todo-title" class="sr-only">Todo title</label>
-                  <input
-                    id="api-todo-title"
-                    type="text"
-                    class="api-input"
-                    value="Deploy Artery worker"
-                    maxlength="48"
-                  />
-                  <button type="button" class="mini-btn is-accent" id="api-send-btn">Send POST</button>
-                </div>
-
-                <div class="api-response">
-                  <div class="api-response-bar">
-                    <span class="api-status is-ok" id="api-status">200 OK</span>
-                    <span class="api-metrics" id="api-metrics">0.28 ms · 0 heap leaks</span>
-                  </div>
-                  <pre class="api-json" id="api-json"></pre>
-                </div>
-              </div>
-
-              <div class="code-pane">
-                <div class="code-pane-bar">
-                  <span id="api-code-file">src/server.blood</span>
-                  <span class="code-tag" id="api-code-tag">artery.Routes</span>
-                </div>
-                <pre class="code-pre" id="api-code"></pre>
-                <p class="code-note" id="api-code-note">
-                  Same Blood handler shape compiles to native arm64 or edge WASM.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
       </section>
@@ -798,51 +366,130 @@
         </div>
       </section>
 
-      <!-- Runs locally strip -->
-      <section class="section receipts-section" id="receipts" aria-labelledby="receipts-title">
+      <!-- Interactive CLI Ritual Stepper -->
+      <section class="section cli-section" id="cli" aria-labelledby="cli-title">
         <div class="container">
-          <div class="section-head">
-            <h2 id="receipts-title" class="section-title">One tiny native binary</h2>
-            <p class="section-sub">
-              No cloud account, no runtime bloat. Rite runs entirely on your machine.
-            </p>
+          <div class="section-head section-head-split">
+            <div>
+              <h2 id="cli-title" class="section-title">The Rite loop</h2>
+              <p class="section-sub">
+                Edit real Blood files in your editor. Click a step or replay the full ritual.
+              </p>
+            </div>
+            <button type="button" class="replay-btn" id="replay-demo-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span>Replay loop</span>
+            </button>
           </div>
 
-          <dl class="receipts-strip">
-            <div class="receipt-cell">
-              <dt class="receipt-label">Binary size</dt>
-              <dd class="receipt-value">879 KB</dd>
-            </div>
-            <div class="receipt-cell">
-              <dt class="receipt-label">Runtime deps</dt>
-              <dd class="receipt-value">0</dd>
-            </div>
-            <div class="receipt-cell">
-              <dt class="receipt-label">Pure Blood</dt>
-              <dd class="receipt-value">100%</dd>
-            </div>
-            <div class="receipt-cell">
-              <dt class="receipt-label">Accounts needed</dt>
-              <dd class="receipt-value">0</dd>
-            </div>
-            <div class="receipt-cell">
-              <dt class="receipt-label">Stays local</dt>
-              <dd class="receipt-value is-accent">100%</dd>
-            </div>
-          </dl>
+          <!-- Clickable ritual stepper tabs -->
+          <div class="ritual-stepper" role="tablist" aria-label="Rite CLI ritual steps">
+            <button
+              type="button"
+              role="tab"
+              id="ritual-tab-init"
+              class="ritual-step is-active"
+              aria-selected="true"
+              aria-controls="terminal-panel"
+              data-ritual-step="init"
+            >
+              <span class="ritual-num">01</span>
+              <code class="ritual-cmd">rite init</code>
+              <span class="ritual-label">Scaffold workspace</span>
+            </button>
 
-          <div class="closing-cta-row">
-            <a href="http://127.0.0.1:4242/" class="btn-primary" data-app-link data-rite-online hidden>
-              <span>Open Rite</span>
-              <span aria-hidden="true">→</span>
-            </a>
-            <a href="#top" class="btn-primary" data-rite-offline>
-              <span>Install Rite</span>
-              <span aria-hidden="true">↑</span>
-            </a>
+            <button
+              type="button"
+              role="tab"
+              id="ritual-tab-next"
+              class="ritual-step"
+              aria-selected="false"
+              aria-controls="terminal-panel"
+              data-ritual-step="next"
+            >
+              <span class="ritual-num">02</span>
+              <code class="ritual-cmd">rite next</code>
+              <span class="ritual-label">Open next ritual</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              id="ritual-tab-check"
+              class="ritual-step"
+              aria-selected="false"
+              aria-controls="terminal-panel"
+              data-ritual-step="check"
+            >
+              <span class="ritual-num">03</span>
+              <code class="ritual-cmd">rite check</code>
+              <span class="ritual-label">Verify &amp; sync XP</span>
+            </button>
+          </div>
+
+          <div class="loop-stage">
+            <div
+              class="terminal-window"
+              id="terminal-panel"
+              role="tabpanel"
+              aria-labelledby="ritual-tab-init"
+            >
+              <div class="terminal-bar">
+                <span class="terminal-title" id="terminal-title">zsh · ~/work/blood-type</span>
+                <span class="terminal-meta" id="terminal-status">step 01</span>
+              </div>
+              <pre class="terminal-body" id="terminal-body" aria-live="polite"></pre>
+            </div>
+
+            <aside class="sync-column" aria-label="Simulated browser sync notification">
+              <div class="sync-toast" id="sync-toast" aria-live="polite">
+                <div class="toast-head">
+                  <img
+                    src="./images/rite-logo.jpg"
+                    alt=""
+                    class="toast-logo"
+                    width="18"
+                    height="18"
+                  />
+                  <span class="toast-title">Live-synced to browser</span>
+                  <span class="toast-xp">+100 XP</span>
+                </div>
+                <p class="toast-lesson">core-setup-workflow passed all checks</p>
+                <div class="toast-meter" aria-hidden="true">
+                  <div class="toast-meter-fill" id="toast-meter-fill"></div>
+                </div>
+                <div class="toast-receipt">
+                  <span>SSE event · /api/events</span>
+                  <span>0 ms cloud hop</span>
+                </div>
+              </div>
+
+              <div class="loop-facts">
+                <div class="loop-fact-row">
+                  <span class="loop-fact-key">Stage</span>
+                  <code class="loop-fact-val" id="fact-stage">init workspace</code>
+                </div>
+                <div class="loop-fact-row">
+                  <span class="loop-fact-key">Files</span>
+                  <code class="loop-fact-val" id="fact-files">01-core-setup-workflow · .rite-workspace.json</code>
+                </div>
+                <div class="loop-fact-row">
+                  <span class="loop-fact-key">Compiler</span>
+                  <code class="loop-fact-val">blood 0.0.19 native</code>
+                </div>
+                <div class="loop-fact-row">
+                  <span class="loop-fact-key">Transport</span>
+                  <code class="loop-fact-val">127.0.0.1:4242 SSE</code>
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
       </section>
+
     </main>
 
     <!-- Minimal footer -->
