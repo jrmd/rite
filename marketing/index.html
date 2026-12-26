@@ -74,7 +74,7 @@
           <a href="#cli">Loop</a>
           <a href="#playground">Playground</a>
           <a href="#tracks">Tracks</a>
-          <a href="http://127.0.0.1:4242/" data-app-link data-app-query="view=reference">Reference</a>
+          <a href="http://127.0.0.1:4242/" data-app-link data-app-query="view=reference" data-rite-online hidden>Reference</a>
           <a href="https://blood-lang.org" target="_blank" rel="noopener noreferrer">Docs</a>
         </nav>
 
@@ -82,6 +82,8 @@
           href="http://127.0.0.1:4242/"
           class="header-cta"
           data-app-link
+          data-rite-online
+          hidden
         >
           <span>Open app</span>
           <span aria-hidden="true">→</span>
@@ -189,7 +191,7 @@
           </div>
 
           <div class="hero-action-row">
-            <a href="http://127.0.0.1:4242/" class="btn-primary" data-app-link>
+            <a href="http://127.0.0.1:4242/" class="btn-primary" data-app-link data-rite-online hidden>
               <span>Open the learning app</span>
               <span aria-hidden="true">→</span>
             </a>
@@ -830,9 +832,13 @@
           </dl>
 
           <div class="closing-cta-row">
-            <a href="http://127.0.0.1:4242/" class="btn-primary" data-app-link>
+            <a href="http://127.0.0.1:4242/" class="btn-primary" data-app-link data-rite-online hidden>
               <span>Open Rite</span>
               <span aria-hidden="true">→</span>
+            </a>
+            <a href="#top" class="btn-primary" data-rite-offline>
+              <span>Install Rite</span>
+              <span aria-hidden="true">↑</span>
             </a>
           </div>
         </div>

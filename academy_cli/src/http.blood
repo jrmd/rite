@@ -210,6 +210,26 @@ priv fn origin_allowed(req: HttpReq) -> bool {
     origin.starts_with("http://[::1]")
 }
 
+priv fn ping_origin_allowed(origin: str) -> bool {
+    origin == "https://blood-rite.org" ||
+    origin == "https://www.blood-rite.org" ||
+    origin == "https://rite-site.pages.dev" ||
+    origin.ends_with(".rite-site.pages.dev") ||
+    origin.starts_with("http://127.0.0.1") ||
+    origin.starts_with("http://localhost") ||
+    origin.starts_with("http://[::1]")
+}
+
+priv fn ping_cors_headers(req: HttpReq) -> str {
+    let hdr: str = "Cache-Control: no-store\r\n"
+    if get_header(req, "origin") is .Some(origin) && ping_origin_allowed(origin) {
+        hdr.push("Access-Control-Allow-Origin: ")
+        hdr.push(origin)
+        hdr.push("\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nVary: Origin\r\n")
+    }
+    hdr
+}
+
 priv fn send_bytes_resp(
     fd: std.os.Fd,
     status: str,
@@ -349,6 +369,18 @@ priv fn handle_connection(
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     defer std.sys.Net.close_quiet(move fd)
     let .Some(req) = read_http_req(fd) else { return }
+
+    if req.path == "/api/ping" {
+        let cors = ping_cors_headers(req)
+        if req.method == "OPTIONS" {
+            send_bytes_resp(fd, "204 No Content", "text/plain", b"", cors)
+            return
+        }
+        if req.method == "GET" {
+            send_bytes_resp(fd, "200 OK", "application/json; charset=utf-8", b"{\"ok\":true,\"app\":\"rite\"}", cors)
+            return
+        }
+    }
 
     if req.method == "OPTIONS" {
         send_bytes_resp(fd, "204 No Content", "text/plain", b"", "")

@@ -75,6 +75,77 @@ function resolveAppUrl() {
   return DEFAULT_APP_URL;
 }
 
+let riteLocalOnline = false;
+
+function applyRiteOnlineState(online) {
+  riteLocalOnline = online;
+  document.querySelectorAll("[data-rite-online]").forEach((el) => {
+    el.hidden = !online;
+  });
+  document.querySelectorAll("[data-rite-offline]").forEach((el) => {
+    el.hidden = online;
+  });
+}
+
+async function probeLocalRite() {
+  const baseUrl = resolveAppUrl();
+  let pingUrl = "http://127.0.0.1:4242/api/ping";
+  try {
+    pingUrl = new URL("/api/ping", baseUrl).href;
+  } catch {
+    return;
+  }
+
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 1200) : null;
+
+  try {
+    const res = await fetch(pingUrl, {
+      method: "GET",
+      mode: "cors",
+      cache: "no-store",
+      signal: controller ? controller.signal : undefined,
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      applyRiteOnlineState(Boolean(data && data.ok === true));
+      return;
+    }
+    applyRiteOnlineState(false);
+  } catch {
+    applyRiteOnlineState(false);
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+function setupLocalRiteDetection() {
+  applyRiteOnlineState(false);
+  probeLocalRite();
+
+  // Re-check when returning to the tab (e.g. after running `rite open`)
+  window.addEventListener("focus", () => {
+    probeLocalRite();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") probeLocalRite();
+  });
+
+  // If Rite isn't running yet, track cards smoothly scroll to the install bar
+  document.querySelectorAll(".track-card[data-app-link]").forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (riteLocalOnline) return;
+      event.preventDefault();
+      const installEl = document.getElementById("install-panel");
+      if (installEl) {
+        installEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  });
+}
+
 function hydrateAppLinks() {
   const baseUrl = resolveAppUrl();
   const links = document.querySelectorAll("[data-app-link]");
@@ -1199,6 +1270,7 @@ function setupTrackSpotlights() {
 }
 
 hydrateAppLinks();
+setupLocalRiteDetection();
 setupHeaderScroll();
 setupInstallTabs();
 setupRitualStepper();

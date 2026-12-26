@@ -1929,3 +1929,8 @@ input:focus-visible {
     transform: scale(1.06);
   }
 }
+
+/* Ensure HTML hidden attribute wins over flex/inline-flex button styles */
+[hidden] {
+  display: none !important;
+}
