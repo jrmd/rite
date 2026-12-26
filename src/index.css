@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+:root {
+  --bs-ground: #0a0a0a;
+  --bs-surface-1: #111110;
+  --bs-surface-2: #161615;
+  --bs-surface-3: #1c1c1a;
+  --bs-red: #dc1f3a;
+  --bs-red-bright: #ff4057;
+  --bs-red-soft: #e8324c;
+  --bs-red-ink: #090909;
+  --bs-head-ink: #f2f2f2;
+  --bs-code-ink: #e3e1dd;
+  --bs-ink-2: #a2a2a2;
+  --bs-ink-3: #8f8d87;
+  --bs-bone: #d1bc8c;
+  --bs-stone: #a8a195;
+  --bs-rule: #262626;
+  --bs-rule-strong: #444440;
+  --font-wordmark: "Anton", Impact, "Arial Narrow Bold", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--bs-ground);
+    color: var(--bs-code-ink);
+    font-family: var(--font-mono);
+    font-feature-settings: "calt" 0;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--bs-ground);
+    color: var(--bs-code-ink);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  pre,
+  code,
+  textarea.code-input {
+    font-family: var(--font-mono);
+    font-feature-settings: "calt" 1;
+  }
+}
+
+.font-wordmark {
+  font-family: var(--font-wordmark);
+  letter-spacing: 0.015em;
+  line-height: 0.92;
+}
+
+/* Signature blood-lang.org ink grain overlay */
+.blood-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0.032;
+  mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+}
+
+/* Signature blood-lang.org crimson ink stamp highlight */
+.blood-stamp {
+  display: inline-block;
+  position: relative;
+  background-color: var(--bs-red);
+  color: var(--bs-red-ink);
+  font-weight: 600;
+  padding: 0.06em 0.36em 0.08em;
+  line-height: 1.15;
+  transform: rotate(-0.4deg);
+  filter: url(#bs-stamp-ink);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.blood-stamp-flat {
+  display: inline-block;
+  background-color: var(--bs-red);
+  color: var(--bs-red-ink);
+  font-weight: 600;
+  padding: 0.06em 0.34em;
+  line-height: 1.2;
+}
+
+/* Blood syntax highlighting matching blood-lang.org .tk-* */
+.tk-k {
+  color: #dc1f3a;
+  font-weight: 500;
+}
+.tk-t {
+  color: #a8a195;
+}
+.tk-f {
+  color: #ffffff;
+}
+.tk-s {
+  color: #d1bc8c;
+}
+.tk-n {
+  color: #d1bc8c;
+}
+.tk-c {
+  color: #6f6f6a;
+  font-style: italic;
+}
+.tk-a {
+  color: #f4475f;
+}
+.tk-p {
+  color: #7c7c77;
+}
+.tk-o {
+  color: #c8c4bc;
+}
+.tk-v {
+  color: #e3e1dd;
+}
+
+/* Subtle diagonal stripe pattern matching blood-lang.org benchmark tracks */
+.hatch-track {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.06) 0px,
+    rgba(255, 255, 255, 0.06) 2px,
+    transparent 2px,
+    transparent 6px
+  );
+}
+
+/* Custom hairline scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0a0a;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b2b28;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #dc1f3a;
+}
+
+/* Active tab underline matching blood-lang.org */
+.tab-underline {
+  position: relative;
+}
+.tab-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background-color: var(--bs-red);
+  transform: scaleX(1);
+  transform-origin: left center;
+}
+
+/* StarBorder / subtle crimson shimmer keyframes */
+@keyframes border-pulse-x {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.blood-shimmer-line {
+  position: relative;
+  overflow: hidden;
+}
+.blood-shimmer-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(220, 31, 58, 0.7) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: border-pulse-x 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Stippled crimson glow behind focal art */
+.crimson-vignette {
+  background: radial-gradient(
+    circle at 72% 46%,
+    rgba(220, 31, 58, 0.14) 0%,
+    rgba(220, 31, 58, 0.04) 36%,
+    rgba(10, 10, 10, 0) 68%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .blood-shimmer-line::after {
+    animation: none;
+    display: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,588 @@
+namespace academy
+
+// Pure Blood 0.0.19 HTTP/1.1 + Static SPA + REST API + Live SSE Server!
+// Zero FFI, zero external packages, native TCP via std.sys.Net, concurrent
+// connections via std.tasks.scope + std.sync.Shared<std.sync.Mutex<EventHub>>.
+
+pub struct EventHub {
+    next_id: u64
+    queues: Vec<Vec<str>>
+    ids: Vec<u64>
+}
+
+pub fn new_hub() -> EventHub {
+    EventHub {
+        next_id: 1,
+        queues: [],
+        ids: [],
+    }
+}
+
+priv fn hub_subscribe(hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>) -> u64 {
+    std.sync.Shared.with_mutex(hub_ref) { mut h =>
+        let id = h.next_id
+        h.next_id += 1
+        h.ids.push(id)
+        h.queues.push([])
+        id
+    }
+}
+
+priv fn hub_unsubscribe(hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>, id: u64) {
+    std.sync.Shared.with_mutex(hub_ref) { mut h =>
+        let pos: Option<u64> = .None
+        for i in 0..h.ids.len() {
+            if h.ids[i] == id { pos = .Some(i) }
+        }
+        if pos is .Some(idx) {
+            let _ = try h.ids.remove(idx)
+            let _ = try h.queues.remove(idx)
+        }
+    }
+}
+
+priv fn hub_broadcast(hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>, event_name: str, data_json: str) {
+    let frame: str = "event: "
+    frame.push(event_name)
+    frame.push("\ndata: ")
+    frame.push(data_json)
+    frame.push("\n\n")
+    std.sync.Shared.with_mutex(hub_ref) { mut h =>
+        for q in mut h.queues {
+            q.push(frame.clone())
+        }
+    }
+}
+
+priv fn hub_drain(hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>, id: u64) -> Vec<str> {
+    std.sync.Shared.with_mutex(hub_ref) { mut h =>
+        for i in 0..h.ids.len() {
+            if h.ids[i] == id {
+                return std.mem.take(mut h.queues[i])
+            }
+        }
+        []
+    }
+}
+
+priv struct HttpReq {
+    method: str
+    path: str
+    query: str
+    headers: Vec<(str, str)>
+    body: str
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let raw: [u8] = s
+    for ch in raw {
+        if ch >= 'A' && ch <= 'Z' { b.push_byte(ch + 32) } else { b.push_byte(ch) }
+    }
+    b.to_str() ?? s.clone()
+}
+
+priv fn get_header(req: HttpReq, name_lower: str) -> Option<str> {
+    for pair in req.headers {
+        if pair.0 == name_lower { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+priv fn query_param(query: str, key: str) -> Option<str> {
+    if query.len() == 0 { return .None }
+    let parts = query.split("&")
+    for p in parts {
+        if (try p.find("=")).ok() is .Some(eq) {
+            let k = p[..eq]
+            if k == key {
+                return .Some(p[eq + 1..].clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn parse_content_length(headers: Vec<(str, str)>) -> u64 {
+    for pair in headers {
+        if pair.0 == "content-length" {
+            return std.num.parse_u64(pair.1.trim()) ?? 0
+        }
+    }
+    0
+}
+
+priv fn read_http_req(fd: std.os.Fd) -> Option<HttpReq> needs { std.sys.Net } {
+    let buf = std.bytes.Bytes.with_capacity(4096)
+    let hdr_end: Option<u64> = .None
+    loop (iter: u64 = 0) {
+        if iter > 64 || buf.len() > 262_144 { break }
+        let view = buf.view_of()
+        let pos = std.bytes.find(view, 0, view.len(), b"\r\n\r\n")
+        if pos < view.len() {
+            hdr_end = .Some(pos)
+            break
+        }
+        let n = try { std.sys.Net.recv_upto(fd, mut buf, 8192)? } catch { _ => return .None }
+        if n == 0 { return .None }
+        continue(iter + 1)
+    }
+    let .Some(hend) = hdr_end else { return .None }
+    let head_str = try { std.bytes.to_str(buf.view_range(0, hend))? } catch { _ => return .None }
+    let lines = head_str.split("\r\n")
+    if lines.len() == 0 { return .None }
+    let req_parts = lines[0].split(" ")
+    if req_parts.len() < 2 { return .None }
+    let method = req_parts[0].clone()
+    let target = req_parts[1].clone()
+    let path = target.clone()
+    let query: str = ""
+    if (try target.find("?")).ok() is .Some(qpos) {
+        path = target[..qpos].clone()
+        query = target[qpos + 1..].clone()
+    }
+    let headers: Vec<(str, str)> = []
+    for i in 1..lines.len() {
+        let ln = lines[i]
+        if (try ln.find(":")).ok() is .Some(cp) {
+            let k = ascii_lower_str(ln[..cp].trim())
+            let v = ln[cp + 1..].trim()
+            headers.push((k, v))
+        }
+    }
+    let body_start = hend + 4
+    let clen = parse_content_length(headers)
+    if clen > 1_048_576 { return .None }
+    loop (iter: u64 = 0) {
+        if buf.len() >= body_start + clen || iter > 256 { break }
+        let n = try { std.sys.Net.recv_upto(fd, mut buf, 16_384)? } catch { _ => break }
+        if n == 0 { break }
+        continue(iter + 1)
+    }
+    let body_end = if body_start + clen < buf.len() { body_start + clen } else { buf.len() }
+    let body = if body_end > body_start {
+        try { std.bytes.to_str(buf.view_range(body_start, body_end))? } catch { _ => "" }
+    } else {
+        ""
+    }
+    .Some(HttpReq { method, path, query, headers, body })
+}
+
+priv fn extract_cookie(req: HttpReq, name: str) -> Option<str> {
+    let .Some(hdr) = get_header(req, "cookie") else { return .None }
+    let parts = hdr.split(";")
+    for p in parts {
+        let t = p.trim()
+        if (try t.find("=")).ok() is .Some(eq) {
+            if t[..eq].trim() == name {
+                return .Some(t[eq + 1..].trim())
+            }
+        }
+    }
+    .None
+}
+
+priv fn is_authorized(req: HttpReq, expected_token: str) -> bool {
+    if get_header(req, "authorization") is .Some(auth) {
+        if auth.starts_with("Bearer ") {
+            let tok = auth[7..].trim()
+            if ct_eq(tok, expected_token) { return true }
+        }
+    }
+    if extract_cookie(req, "rite_local_token") is .Some(c) {
+        if ct_eq(c, expected_token) { return true }
+    }
+    if extract_cookie(req, "ba_local_token") is .Some(c) {
+        if ct_eq(c, expected_token) { return true }
+    }
+    if req.path == "/api/events" {
+        if query_param(req.query, "token") is .Some(qt) {
+            if ct_eq(qt, expected_token) { return true }
+        }
+    }
+    false
+}
+
+priv fn origin_allowed(req: HttpReq) -> bool {
+    let .Some(origin) = get_header(req, "origin") else { return true }
+    origin.starts_with("http://127.0.0.1") ||
+    origin.starts_with("http://localhost") ||
+    origin.starts_with("http://[::1]")
+}
+
+priv fn send_bytes_resp(
+    fd: std.os.Fd,
+    status: str,
+    content_type: str,
+    body: [u8],
+    extra_headers: str,
+) needs { std.sys.Net } {
+    let hdr = std.bytes.Bytes.with_capacity(256)
+    hdr.push_str("HTTP/1.1 ")
+    hdr.push_str(status)
+    hdr.push_str("\r\nContent-Type: ")
+    hdr.push_str(content_type)
+    hdr.push_str("\r\nContent-Length: ")
+    hdr.push_u64(body.len())
+    hdr.push_str("\r\nConnection: close\r\n")
+    hdr.push_str(extra_headers)
+    hdr.push_str("\r\n")
+    try {
+        std.sys.Net.send(fd, hdr.view_of())?
+        if body.len() > 0 {
+            std.sys.Net.send(fd, body)?
+        }
+    } catch {
+        _ => ()
+    }
+}
+
+priv fn send_json(fd: std.os.Fd, status: str, body: str) needs { std.sys.Net } {
+    send_bytes_resp(fd, status, "application/json; charset=utf-8", body, "Cache-Control: no-store\r\n")
+}
+
+priv fn mime_of(path: str) -> str {
+    if path.ends_with(".html") { "text/html; charset=utf-8" }
+    else if path.ends_with(".js") || path.ends_with(".mjs") { "application/javascript; charset=utf-8" }
+    else if path.ends_with(".css") { "text/css; charset=utf-8" }
+    else if path.ends_with(".json") { "application/json; charset=utf-8" }
+    else if path.ends_with(".svg") { "image/svg+xml" }
+    else if path.ends_with(".png") { "image/png" }
+    else if path.ends_with(".jpg") || path.ends_with(".jpeg") { "image/jpeg" }
+    else if path.ends_with(".wasm") { "application/wasm" }
+    else if path.ends_with(".ico") { "image/x-icon" }
+    else { "application/octet-stream" }
+}
+
+priv fn strip_token_query(query: str) -> str {
+    if query.len() == 0 { return "" }
+    let out: str = ""
+    let parts = query.split("&")
+    for p in parts {
+        if p.len() > 0 && !p.contains("\r") && !p.contains("\n") {
+            let is_token = if (try p.find("=")).ok() is .Some(eq) {
+                p[..eq] == "token"
+            } else {
+                p == "token"
+            }
+            if !is_token {
+                if out.len() > 0 { out.push("&") }
+                out.push(p)
+            }
+        }
+    }
+    out
+}
+
+priv fn handle_static(fd: std.os.Fd, cfg: Config, req: HttpReq, token: str) needs { std.sys.Fs, std.sys.Net } {
+    // Initial pairing redirect: GET /?token=... sets HttpOnly SameSite=Strict cookie & strips token query
+    if req.path == "/" {
+        if query_param(req.query, "token") is .Some(qt) && ct_eq(qt, token) {
+            let clean_query = strip_token_query(req.query)
+            let location: str = "/"
+            if clean_query.len() > 0 {
+                location.push("?")
+                location.push(clean_query)
+            }
+            let cookie = "Set-Cookie: rite_local_token="
+            cookie.push(token)
+            cookie.push("; HttpOnly; SameSite=Strict; Path=/\r\nLocation: ")
+            cookie.push(location)
+            cookie.push("\r\n")
+            send_bytes_resp(fd, "302 Found", "text/plain; charset=utf-8", b"", cookie)
+            return
+        }
+    }
+    if req.path.contains("..") || req.path.contains("/.") {
+        send_bytes_resp(fd, "403 Forbidden", "text/plain; charset=utf-8", b"Forbidden", "")
+        return
+    }
+    let rel = if req.path == "/" { "index.html" } else if req.path.starts_with("/") { req.path[1..].clone() } else { req.path.clone() }
+    let full = std.path.join(cfg.dist_dir, rel)
+    let use_path = full.clone()
+    let is_html = rel == "index.html"
+    if !(std.sys.Fs.exists(full) ?? false) {
+        use_path = std.path.join(cfg.dist_dir, "index.html")
+        is_html = true
+    }
+    let data = try { std.sys.Fs.read(use_path)? } catch {
+        _ => {
+            send_bytes_resp(fd, "404 Not Found", "text/plain; charset=utf-8", b"dist/ not built. Run: npm run build", "")
+            return
+        }
+    }
+    let cc = if is_html { "Cache-Control: no-cache\r\n" } else if rel.starts_with("assets/") { "Cache-Control: public, max-age=31536000, immutable\r\n" } else { "Cache-Control: public, max-age=300\r\n" }
+    send_bytes_resp(fd, "200 OK", mime_of(use_path), data, cc)
+}
+
+priv fn handle_sse(
+    fd: std.os.Fd,
+    hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>,
+) needs { std.sys.Net, std.sys.Clock } {
+    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\nevent: connected\ndata: {\"ok\":true}\n\n"
+    let sent = try { std.sys.Net.send(fd, hdr)?; true } catch { _ => false }
+    if !sent { return }
+    let cid = hub_subscribe(hub_ref)
+    defer hub_unsubscribe(hub_ref, cid)
+    loop (ticks: u64 = 0) {
+        let msgs = hub_drain(hub_ref, cid)
+        for msg in msgs {
+            let ok = try { std.sys.Net.send(fd, msg)?; true } catch { _ => false }
+            if !ok { break }
+        }
+        if ticks > 0 && ticks % 60 == 0 {
+            let ok = try { std.sys.Net.send(fd, ": heartbeat\n\n")?; true } catch { _ => false }
+            if !ok { break }
+        }
+        std.sys.Clock.sleep(std.time.millis(250))
+        continue(ticks + 1)
+    }
+}
+
+priv fn handle_connection(
+    move fd: std.os.Fd,
+    cfg: Config,
+    token: str,
+    bver: str,
+    blood_bin: str,
+    hub_ref: std.sync.Shared<std.sync.Mutex<EventHub>>,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    defer std.sys.Net.close_quiet(move fd)
+    let .Some(req) = read_http_req(fd) else { return }
+
+    if req.method == "OPTIONS" {
+        send_bytes_resp(fd, "204 No Content", "text/plain", b"", "")
+        return
+    }
+    if req.path.starts_with("/api/") && !origin_allowed(req) {
+        send_json(fd, "403 Forbidden", "{\"error\":\"csrf\",\"message\":\"Cross-origin request blocked\"}")
+        return
+    }
+
+    if req.method == "GET" && req.path == "/api/health" {
+        let manifest = load_manifest(cfg)
+        let has_dist = std.sys.Fs.exists(std.path.join(cfg.dist_dir, "index.html")) ?? false
+        let resp = HealthResp {
+            ok: true,
+            mode: "local",
+            runtime: "blood 0.0.19",
+            bloodVersion: bver.clone(),
+            challengeCount: manifest.challenges.len(),
+            hasDist: has_dist,
+        }
+        send_json(fd, "200 OK", std.json.encode<HealthResp>(resp))
+        return
+    }
+
+    if req.method == "GET" && req.path == "/api/challenges" {
+        send_json(fd, "200 OK", load_manifest_raw(cfg))
+        return
+    }
+
+    if req.path.starts_with("/api/") {
+        if !is_authorized(req, token) {
+            send_json(fd, "401 Unauthorized", "{\"error\":\"unauthorized\",\"message\":\"Open via rite open to pair this browser.\"}")
+            return
+        }
+    }
+
+    if req.method == "GET" && req.path == "/api/events" {
+        handle_sse(fd, hub_ref)
+        return
+    }
+
+    if req.method == "GET" && req.path == "/api/state" {
+        let st = load_state(cfg)
+        send_json(fd, "200 OK", std.json.encode<ProgressState>(st))
+        return
+    }
+
+    if req.method == "PUT" && req.path == "/api/progress" {
+        let patch = try { std.json.decode<ProgressPatch>(req.body)? } catch {
+            _ => {
+                send_json(fd, "400 Bad Request", "{\"error\":\"bad_json\",\"message\":\"Invalid progress JSON\"}")
+                return
+            }
+        }
+        let next = try { merge_progress(cfg, patch)? } catch {
+            _ => {
+                send_json(fd, "500 Internal Server Error", "{\"error\":\"io_error\",\"message\":\"Failed to save state.json\"}")
+                return
+            }
+        }
+        let encoded = std.json.encode<ProgressState>(next)
+        let ev_payload: str = "{\"state\":"
+        ev_payload.push(encoded)
+        ev_payload.push("}")
+        hub_broadcast(hub_ref, "progress", ev_payload)
+        send_json(fd, "200 OK", encoded)
+        return
+    }
+
+    if req.method == "POST" && req.path == "/api/submissions" {
+        let sub = try { std.json.decode<Submission>(req.body)? } catch {
+            _ => {
+                send_json(fd, "400 Bad Request", "{\"error\":\"bad_json\",\"message\":\"Invalid submission JSON\"}")
+                return
+            }
+        }
+        let lid = sub.lessonId.clone()
+        let passed = sub.passed
+        let ms = sub.durationMs
+        let (next, newly) = try { record_submission(cfg, move sub)? } catch {
+            _ => {
+                send_json(fd, "500 Internal Server Error", "{\"error\":\"io_error\",\"message\":\"Failed to persist submission\"}")
+                return
+            }
+        }
+        let resp = SubmitResp {
+            ok: true,
+            newlySolved: newly,
+            submission: next.submissions[0].clone(),
+            state: next,
+        }
+        let payload = std.json.encode<SubmitResp>(resp)
+        hub_broadcast(hub_ref, "submission", payload)
+        let mark = if passed { "PASS" } else { "FAIL" }
+        std.sys.Stdio.eprintln("  [$mark] $lid (${ms}ms) -> broadcast to browser")
+        send_json(fd, "201 Created", payload)
+        return
+    }
+
+    if req.method == "POST" && req.path == "/api/verify-snippet" {
+        let vreq = try { std.json.decode<VerifySnippetReq>(req.body)? } catch {
+            _ => {
+                send_json(fd, "400 Bad Request", "{\"error\":\"bad_json\",\"message\":\"Invalid snippet payload\"}")
+                return
+            }
+        }
+        let vresp = verify_snippet_temp(blood_bin, vreq.code)
+        send_json(fd, "200 OK", std.json.encode<VerifySnippetResp>(vresp))
+        return
+    }
+
+    if req.method == "GET" {
+        handle_static(fd, cfg, req, token)
+        return
+    }
+
+    send_json(fd, "404 Not Found", "{\"error\":\"not_found\",\"message\":\"Unknown route\"}")
+}
+
+pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
+    needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks }
+{
+    let token = try { get_or_create_token(cfg)? } catch {
+        _ => {
+            std.sys.Stdio.eprintln("error: could not create local token at ${cfg.token_path}")
+            return 1
+        }
+    }
+    let addr = std.sys.SocketAddr.V4 {
+        ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 },
+        port,
+    }
+    let listener = try {
+        std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true, backlog: 128 })?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: could not bind 127.0.0.1:$port")
+            return 1
+        }
+    }
+
+    let blood_bin = find_blood_bin()
+    let bver = blood_version()
+    let hub = std.sync.Shared.new_mutex<EventHub>(new_hub())
+    defer std.sync.Shared.release_mutex<EventHub>(move hub)
+
+    let url = "http://127.0.0.1:$port/?token=$token"
+    std.sys.Stdio.eprintln("")
+    std.sys.Stdio.eprintln("RITE  native blood 0.0.19 host")
+    std.sys.Stdio.eprintln("  Website   $url")
+    std.sys.Stdio.eprintln("  API       http://127.0.0.1:$port/api")
+    std.sys.Stdio.eprintln("  SSE       http://127.0.0.1:$port/api/events")
+    std.sys.Stdio.eprintln("  State     ${cfg.state_path}")
+    std.sys.Stdio.eprintln("  Compiler  $bver")
+    std.sys.Stdio.eprintln("")
+
+    if auto_open {
+        let opener = if std.os.target() is .MacOs { "open" } else { "xdg-open" }
+        let open_cmd = std.sys.Command {
+            program: opener,
+            args: [url.clone()],
+            cwd: "",
+            stdout: .Null,
+            stderr: .Null,
+            timeout_ns: 5_000_000_000,
+        }
+        let _ = try { std.sys.run_bytes(open_cmd, 4096)? }
+    }
+
+    let listen_raw = std.os.into_raw(move listener)
+    let workers: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+    scope(max_concurrency = 16) {
+        for _w in 0..12 {
+            let t = fork {
+                let h_share = hub.share()
+                defer std.sync.Shared.release_mutex<EventHub>(move h_share)
+                loop (accepted: u64 = 0) {
+                    let lfd = std.os.from_raw(listen_raw)
+                    let conn_res: Result<std.os.Fd, std.sys.IoError> = try {
+                        .Ok(std.sys.Net.accept(lfd)?)
+                    } catch {
+                        e => .Err(e),
+                    }
+                    let _ = std.os.into_raw(move lfd)
+                    match move conn_res {
+                        .Ok(conn) => {
+                            handle_connection(move conn, cfg, token, bver, blood_bin, h_share)
+                            continue(accepted + 1)
+                        },
+                        .Err(_) => break,
+                    }
+                }
+            }
+            workers.push_linear(move t)
+        }
+        Vec.drain_with(move workers) { move wt =>
+            std.tasks.Task.join_ok(move wt)
+        }
+    }
+    let final_lfd = std.os.from_raw(listen_raw)
+    std.sys.Net.close_quiet(move final_lfd)
+    0
+}
+
+priv fn send_local_json_req(method: str, path: str, port: u16, token: str, payload: str, alt_status: str) -> bool needs { std.sys.Net } {
+    let addr = std.sys.SocketAddr.V4 {
+        ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 },
+        port,
+    }
+    let fd = try { std.sys.Net.connect(addr, .None)? } catch { _ => return false }
+    defer std.sys.Net.close_quiet(move fd)
+    let req = std.bytes.Bytes.with_capacity(payload.len() + 256)
+    req.push_str(method)
+    req.push_str(" ")
+    req.push_str(path)
+    req.push_str(" HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ")
+    req.push_str(token)
+    req.push_str("\r\nContent-Type: application/json\r\nContent-Length: ")
+    req.push_u64(payload.len())
+    req.push_str("\r\nConnection: close\r\n\r\n")
+    req.push_str(payload)
+    let sent = try { std.sys.Net.send(fd, req.view_of())?; true } catch { _ => false }
+    if !sent { return false }
+    let reply = std.bytes.Bytes.with_capacity(512)
+    let _n = try { std.sys.Net.recv_upto(fd, mut reply, 512)? } catch { _ => 0 }
+    let text = try { std.bytes.to_str(reply.view_of())? } catch { _ => "" }
+    text.contains("200 OK") || (alt_status.len() > 0 && text.contains(alt_status))
+}
+
+pub fn post_submission_to_host(port: u16, token: str, payload: str) -> bool needs { std.sys.Net } {
+    send_local_json_req("POST", "/api/submissions", port, token, payload, "201 Created")
+}
+
+pub fn put_progress_to_host(port: u16, token: str, payload: str) -> bool needs { std.sys.Net } {
+    send_local_json_req("PUT", "/api/progress", port, token, payload, "")
+}

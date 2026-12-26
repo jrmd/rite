@@ -1,0 +1,880 @@
+namespace academy
+
+// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.19!
+
+priv fn print_out(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(s)
+}
+
+priv fn println(s: str) needs { std.sys.Stdio } {
+    print_out(s)
+    print_out("\n")
+}
+
+priv fn use_color() -> bool needs { std.sys.Env } {
+    if env_non_empty("NO_COLOR") is .Some(_) { return false }
+    if env_non_empty("TERM") is .Some(t) {
+        if t == "dumb" { return false }
+    }
+    true
+}
+
+priv fn ansi_seq(enabled: bool, code: str) -> str {
+    if !enabled { return "" }
+    let b = std.bytes.Bytes.with_capacity(code.len() + 3)
+    b.push_byte(27)
+    b.push_str("[")
+    b.push_str(code)
+    b.push_str("m")
+    b.to_str() ?? ""
+}
+
+priv fn paint(color: bool, code: str, text: str) -> str {
+    if !color { return text.clone() }
+    let out: str = ansi_seq(true, code)
+    out.push(text)
+    out.push(ansi_seq(true, "0"))
+    out
+}
+
+priv fn crimson(color: bool, text: str) -> str {
+    paint(color, "38;2;220;31;58", text)
+}
+
+priv fn bold_crimson(color: bool, text: str) -> str {
+    paint(color, "1;38;2;220;31;58", text)
+}
+
+priv fn bone(color: bool, text: str) -> str {
+    paint(color, "38;2;209;188;140", text)
+}
+
+priv fn bold_bone(color: bool, text: str) -> str {
+    paint(color, "1;38;2;209;188;140", text)
+}
+
+priv fn muted(color: bool, text: str) -> str {
+    paint(color, "38;2;138;138;138", text)
+}
+
+priv fn bar(done: u64, total: u64, width: u64) -> str {
+    let filled = if total == 0 { 0 } else { (done * width) / total }
+    let out: str = ""
+    for i in 0..width {
+        if i < filled { out.push("#") } else { out.push(".") }
+    }
+    out
+}
+
+priv fn colored_bar(color: bool, done: u64, total: u64, width: u64) -> str {
+    if !color {
+        let plain: str = "["
+        plain.push(bar(done, total, width))
+        plain.push("]")
+        return plain
+    }
+    let filled = if total == 0 { 0 } else { (done * width) / total }
+    let full: str = ""
+    let empty: str = ""
+    for i in 0..width {
+        if i < filled { full.push("#") } else { empty.push(".") }
+    }
+    let out: str = muted(true, "[")
+    if full.len() > 0 { out.push(crimson(true, full)) }
+    if empty.len() > 0 { out.push(muted(true, empty)) }
+    out.push(muted(true, "]"))
+    out
+}
+
+priv fn pad2(n: u64) -> str {
+    let out: str = ""
+    if n < 10 { out.push("0") }
+    std.text.push_u64(mut out, n)
+    out
+}
+
+priv fn pad_right(s: str, width: u64) -> str {
+    let out = s.clone()
+    let len = out.len()
+    if len < width {
+        for _i in len..width { out.push(" ") }
+    }
+    out
+}
+
+priv fn lesson_folder_name(idx: u64, lesson_id: str) -> str {
+    let out = pad2(idx + 1)
+    out.push("-")
+    out.push(lesson_id)
+    out
+}
+
+priv fn is_solved(state: ProgressState, lesson_id: str) -> bool {
+    has_str(state.solvedChallenges, lesson_id) || has_str(state.completedLessons, lesson_id)
+}
+
+priv fn solved_count(state: ProgressState, manifest: Manifest) -> u64 {
+    let n: u64 = 0
+    for c in manifest.challenges {
+        if is_solved(state, c.id) { n += 1 }
+    }
+    n
+}
+
+priv fn clean_goal(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let prev_space = true
+    let bytes: [u8] = raw
+    for ch in bytes {
+        if ch == '`' { continue }
+        if ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ' {
+            if !prev_space {
+                out.push_byte(' ')
+                prev_space = true
+            }
+        } else {
+            out.push_byte(ch)
+            prev_space = false
+        }
+    }
+    let s = std.text.from_utf8_lossy(out.view_of())
+    s.trim()
+}
+
+priv fn goal_brief(raw: str, max_line: u64) -> Vec<str> {
+    let cleaned = clean_goal(raw)
+    let words = cleaned.split(" ")
+    let lines: Vec<str> = []
+    let cur: str = ""
+    for w in words {
+        if w.len() == 0 { continue }
+        let need = if cur.len() == 0 { w.len() } else { cur.len() + 1 + w.len() }
+        if need <= max_line {
+            if cur.len() > 0 { cur.push(" ") }
+            cur.push(w)
+        } else if lines.len() == 0 {
+            lines.push(cur.clone())
+            cur = w.clone()
+        } else {
+            if cur.len() + 3 <= max_line {
+                cur.push("...")
+            } else {
+                let lim = if max_line > 3 { max_line - 3 } else { 0 }
+                let target_cut = if cur.len() < lim { cur.len() } else { lim }
+                let cut = cur.floor_char_boundary(target_cut)
+                let clipped: str = ""
+                clipped.push(cur[..cut])
+                clipped.push("...")
+                cur = clipped
+            }
+            lines.push(cur)
+            return lines
+        }
+    }
+    if cur.len() > 0 { lines.push(cur) }
+    lines
+}
+
+priv fn read_json_str_field(path: str, field: str) -> Option<str> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
+    let c = std.json.Cursor.new(raw)
+    let f = try { c.field(field)? } catch { _ => return .None }
+    try { .Some(f.as_str()?) } catch { _ => .None }
+}
+
+priv fn read_bound_lesson_id(dir: str) -> Option<str> needs { std.sys.Fs } {
+    if read_json_str_field(std.path.join(dir, ".rite.json"), "lessonId") is .Some(id) {
+        return .Some(id)
+    }
+    read_json_str_field(std.path.join(dir, ".blood-academy.json"), "lessonId")
+}
+
+priv fn write_workspace_meta(ws_dir: str, active_lesson_id: str, active_dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(ws_dir)?
+    let txt: str = "{\"version\":1,\"workspace\":true,\"activeLessonId\":"
+    txt.push(json_quote(active_lesson_id))
+    txt.push(",\"activeDir\":")
+    txt.push(json_quote(active_dir))
+    txt.push("}\n")
+    std.sys.Fs.write_atomic(std.path.join(ws_dir, ".rite-workspace.json"), txt)?
+}
+
+priv fn is_workspace_dir(dir: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(std.path.join(dir, ".rite-workspace.json")) ?? false
+}
+
+priv fn find_workspace_root(cwd: str) -> Option<str> needs { std.sys.Fs } {
+    if is_workspace_dir(cwd) {
+        return .Some(cwd.clone())
+    }
+    if read_bound_lesson_id(cwd) is .Some(_) {
+        let par_dir = try { std.path.parent(cwd)? } catch { _ => return .None }
+        if (std.sys.Fs.exists(std.path.join(par_dir, ".rite-workspace.json")) ?? false) {
+            return .Some(par_dir)
+        }
+    }
+    .None
+}
+
+priv fn resolve_abs_dir(cwd: str, target: str) -> str {
+    if target.starts_with("/") {
+        std.path.normalize(target)
+    } else if target == "." || target.len() == 0 {
+        std.path.normalize(cwd)
+    } else {
+        std.path.normalize(std.path.join(cwd, target))
+    }
+}
+
+priv fn display_rel(cwd: str, abs_path: str) -> str {
+    let rel = std.path.relative(cwd, abs_path)
+    if rel.len() == 0 { return "." }
+    if rel.starts_with("..") { return abs_path.clone() }
+    rel
+}
+
+priv fn scaffold_lesson(cfg: Config, ch: ChallengeEntry, target_dir: str, abs_dir: str) -> bool needs { std.sys.Fs } {
+    let src_dir = std.path.join(target_dir, "src")
+    let pkg_text = "Package { name: \"${ch.packageName}\" }\n"
+    let mod_path = std.path.join(src_dir, ch.moduleFile)
+    let md_text = "# ${ch.title} (${ch.track} · +${ch.xp} XP)\n\n${ch.goal}\n\n## Check\n\n```sh\nrite check\n```\n"
+    let meta_text: str = "{\"lessonId\":"
+    meta_text.push(json_quote(ch.id))
+    meta_text.push(",\"track\":")
+    meta_text.push(json_quote(ch.track))
+    meta_text.push(",\"packageName\":")
+    meta_text.push(json_quote(ch.packageName))
+    meta_text.push(",\"moduleFile\":")
+    meta_text.push(json_quote(ch.moduleFile))
+    meta_text.push("}\n")
+    try {
+        std.sys.Fs.make_dir_all(src_dir)?
+        std.sys.Fs.write_atomic(std.path.join(target_dir, "package.blood"), pkg_text)?
+        if !(std.sys.Fs.exists(mod_path) ?? false) {
+            std.sys.Fs.write_atomic(mod_path, ch.starterCode)?
+        }
+        std.sys.Fs.write_atomic(std.path.join(target_dir, "TASK.md"), md_text)?
+        std.sys.Fs.write_atomic(std.path.join(target_dir, ".rite.json"), meta_text)?
+        let _ = register_binding_and_last(cfg, ch.id, abs_dir)?
+        true
+    } catch {
+        _ => false,
+    }
+}
+
+priv fn sync_last_lesson_live(cfg: Config, port: u16, lesson_id: str) -> bool needs { std.sys.Fs, std.sys.Random, std.sys.Net } {
+    let token = try { get_or_create_token(cfg)? } catch { _ => return false }
+    if token.len() == 0 { return false }
+    let payload: str = "{\"lastLessonId\":"
+    payload.push(json_quote(lesson_id))
+    payload.push("}")
+    put_progress_to_host(port, token, payload)
+}
+
+priv fn find_next_unsolved_index(manifest: Manifest, state: ProgressState, skip_id: str) -> Option<u64> {
+    for i in 0..manifest.challenges.len() {
+        let cid = manifest.challenges[i].id
+        if !is_solved(state, cid) && (skip_id.len() == 0 || cid != skip_id) {
+            return .Some(i)
+        }
+    }
+    for i in 0..manifest.challenges.len() {
+        if !is_solved(state, manifest.challenges[i].id) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn first_diagnostic(raw: str) -> str {
+    let lines = raw.lines()
+    let out: str = ""
+    let kept: u64 = 0
+    for ln in lines {
+        let trimmed = ln.trim()
+        if kept == 0 && (trimmed.len() == 0 || trimmed.starts_with("$ blood ")) {
+            continue
+        }
+        if kept >= 2 && trimmed.starts_with("$ blood ") {
+            break
+        }
+        if kept >= 3 && (trimmed.starts_with("error[") || trimmed.starts_with("warning[")) {
+            break
+        }
+        if kept >= 10 {
+            break
+        }
+        if out.len() > 0 { out.push("\n") }
+        out.push("  ")
+        out.push(ln)
+        kept += 1
+    }
+    trim_to(out, 700)
+}
+
+priv fn resolve_check_target(cwd: str, state: ProgressState) -> (str, str) needs { std.sys.Fs } {
+    if read_bound_lesson_id(cwd) is .Some(id) {
+        return (cwd.clone(), id)
+    }
+    if is_workspace_dir(cwd) {
+        let ws_meta = std.path.join(cwd, ".rite-workspace.json")
+        if read_json_str_field(ws_meta, "activeDir") is .Some(adir) && adir.len() > 0 {
+            let full = resolve_abs_dir(cwd, adir)
+            if read_bound_lesson_id(full) is .Some(lid) {
+                if !is_solved(state, lid) {
+                    return (full, lid)
+                }
+            }
+        }
+        let norm_cwd = std.path.normalize(cwd)
+        let n = state.workspaceBindings.len()
+        if n > 0 {
+            let idx = n
+            while idx > 0 {
+                idx -= 1
+                let b = state.workspaceBindings[idx]
+                if !is_solved(state, b.lessonId) && b.dir.len() > 0 {
+                    let bd = resolve_abs_dir(norm_cwd, b.dir)
+                    if bd.starts_with(norm_cwd) {
+                        if read_bound_lesson_id(bd) is .Some(lid) {
+                            return (bd, lid)
+                        }
+                    }
+                }
+            }
+        }
+        let entries = try { std.sys.Fs.list(cwd)? } catch { _ => [] }
+        for e in entries {
+            let sub = std.path.join(cwd, e.name)
+            if read_bound_lesson_id(sub) is .Some(lid) {
+                if !is_solved(state, lid) {
+                    return (sub, lid)
+                }
+            }
+        }
+        if read_json_str_field(ws_meta, "activeDir") is .Some(adir) && adir.len() > 0 {
+            let full = resolve_abs_dir(cwd, adir)
+            if read_bound_lesson_id(full) is .Some(lid) {
+                return (full, lid)
+            }
+        }
+    }
+    (cwd.clone(), "local-check")
+}
+
+priv fn print_kv(color: bool, key: str, val: str) needs { std.sys.Stdio } {
+    let k = muted(color, key)
+    let v = bone(color, val)
+    println("  $k  $v")
+}
+
+priv fn cmd_help() needs { std.sys.Env, std.sys.Stdio } {
+    let color = use_color()
+    let brand = bold_crimson(color, "RITE")
+    let sub = muted(color, "native Blood CLI + local host")
+    println("")
+    println("  $brand  $sub")
+    println("")
+    let c1 = bone(color, "rite init [dir]      ")
+    let d1 = muted(color, "Init workspace (or scaffold a lesson-id)")
+    let c2 = bone(color, "rite next [--dir P]  ")
+    let d2 = muted(color, "Advance to the next unsolved ritual")
+    let c3 = bone(color, "rite check [id]      ")
+    let d3 = muted(color, "Verify with blood (aliases: verify, test)")
+    let c4 = bone(color, "rite watch [id]      ")
+    let d4 = muted(color, "Re-check live on every .blood save")
+    let c5 = bone(color, "rite hint [id]       ")
+    let d5 = muted(color, "Show concise hints for active ritual")
+    let c6 = bone(color, "rite status          ")
+    let d6 = muted(color, "Track progress & XP bars")
+    let c7 = bone(color, "rite list [--track T]")
+    let d7 = muted(color, "List rituals by track")
+    let c8 = bone(color, "rite open [--port N] ")
+    let d8 = muted(color, "Launch local website + live SSE sync")
+    let c9 = bone(color, "rite token           ")
+    let d9 = muted(color, "Print browser pairing URL")
+    println("  $c1  $d1")
+    println("  $c2  $d2")
+    println("  $c3  $d3")
+    println("  $c4  $d4")
+    println("  $c5  $d5")
+    println("  $c6  $d6")
+    println("  $c7  $d7")
+    println("  $c8  $d8")
+    println("  $c9  $d9")
+    println("")
+}
+
+priv fn cmd_list(cfg: Config, filter_track: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let color = use_color()
+    let manifest = load_manifest(cfg)
+    let state = load_state(cfg)
+    let shown: u64 = 0
+    let done: u64 = 0
+    let brand = bold_crimson(color, "RITE")
+    let hdr = bone(color, "Rituals")
+    println("")
+    println("  $brand  $hdr")
+    for i in 0..manifest.challenges.len() {
+        let c = manifest.challenges[i]
+        if filter_track.len() > 0 && c.track != filter_track { continue }
+        let solved = is_solved(state, c.id)
+        let mark = if solved { crimson(color, "[x]") } else { muted(color, "[ ]") }
+        let num = muted(color, pad2(i + 1))
+        let cid = bone(color, c.id)
+        let trk = muted(color, c.track)
+        if solved { done += 1 }
+        shown += 1
+        println("  $mark $num $cid  $trk  ${c.title}")
+    }
+    let ratio_txt = "$done/$shown"
+    let ratio = bone(color, ratio_txt)
+    let lbl = muted(color, "Solved")
+    let b = colored_bar(color, done, shown, 18)
+    println("")
+    println("  $lbl $b  $ratio")
+    println("")
+}
+
+priv fn cmd_status(cfg: Config) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let color = use_color()
+    let manifest = load_manifest(cfg)
+    let state = load_state(cfg)
+    let done_all = solved_count(state, manifest)
+    let tot_all = manifest.challenges.len()
+    let brand = bold_crimson(color, "RITE")
+    let xp_txt = "${state.xp} XP"
+    let xp_s = bone(color, xp_txt)
+    let dot = muted(color, "·")
+    let ratio_txt = "$done_all/$tot_all"
+    let ratio_s = bone(color, ratio_txt)
+    let solved_lbl = muted(color, "solved")
+    println("")
+    println("  $brand  $xp_s  $dot  $ratio_s  $solved_lbl")
+    println("")
+    let tracks: [str; 6] = ["core", "advanced", "wasm", "game", "native", "web"]
+    for t in tracks {
+        let tot: u64 = 0
+        let dn: u64 = 0
+        for c in manifest.challenges {
+            if c.track == t {
+                tot += 1
+                if is_solved(state, c.id) { dn += 1 }
+            }
+        }
+        let label = muted(color, pad_right(t, 8))
+        let b = colored_bar(color, dn, tot, 20)
+        let tr_txt = "$dn/$tot"
+        let tr_s = bone(color, tr_txt)
+        println("  $label  $b  $tr_s")
+    }
+    if state.submissions.len() > 0 {
+        println("")
+        let lim = if state.submissions.len() > 4 { 4 } else { state.submissions.len() }
+        for i in 0..lim {
+            let s = state.submissions[i]
+            let tag = if s.passed { bold_bone(color, "PASS") } else { bold_crimson(color, "FAIL") }
+            let lid = bone(color, s.lessonId)
+            let ms_txt = "${s.durationMs}ms"
+            let ms_s = muted(color, ms_txt)
+            println("  $tag  $lid  $ms_s")
+        }
+    }
+    println("")
+}
+
+priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
+{
+    let color = use_color()
+    let cwd = env_non_empty("PWD") ?? "."
+    let manifest = load_manifest(cfg)
+    let state = load_state(cfg)
+    let brand = bold_crimson(color, "RITE")
+    let fail_tag = bold_crimson(color, "FAIL")
+
+    // Backwards-compatible: `rite init <lesson-id> [--dir PATH]`
+    if target_arg.len() > 0 {
+        if find_challenge_index(manifest, target_arg) is .Some(idx) {
+            let ch = manifest.challenges[idx]
+            let target = if custom_dir.len() > 0 { custom_dir.clone() } else { ch.id.clone() }
+            let abs_target = resolve_abs_dir(cwd, target)
+            if !scaffold_lesson(cfg, ch, target, abs_target) {
+                println("  $fail_tag  could not scaffold in $target")
+                return 1
+            }
+            let _ = sync_last_lesson_live(cfg, port, ch.id)
+            let edit_path = std.path.join(std.path.join(target, "src"), ch.moduleFile)
+            let meta_txt = "${ch.track} · +${ch.xp} XP"
+            let meta_s = muted(color, meta_txt)
+            let id_s = bone(color, ch.id)
+            let next_cmd = "cd $target && rite check"
+            println("")
+            println("  $brand  $id_s  $meta_s")
+            print_kv(color, "Edit", edit_path)
+            print_kv(color, "Next", next_cmd)
+            println("")
+            return 0
+        }
+    }
+
+    // Workspace init: `rite init [DIR]`
+    let ws_rel = if custom_dir.len() > 0 {
+        custom_dir.clone()
+    } else if target_arg.len() > 0 {
+        target_arg.clone()
+    } else {
+        "."
+    }
+    let ws_display = ws_rel.clone()
+    let ready_lbl = bone(color, "workspace ready")
+    let ws_s = muted(color, ws_display)
+
+    let .Some(idx) = find_next_unsolved_index(manifest, state, "") else {
+        try { write_workspace_meta(ws_rel, "", "")? } catch {
+            _ => {
+                println("  $fail_tag  could not create workspace at $ws_display")
+                return 1
+            }
+        }
+        let done_msg = bone(color, "All ${manifest.challenges.len()} rituals already complete.")
+        println("")
+        println("  $brand  $ready_lbl  $ws_s")
+        println("  $done_msg")
+        println("")
+        return 0
+    }
+
+    let ch = manifest.challenges[idx]
+    let folder = lesson_folder_name(idx, ch.id)
+    let lesson_dir = if ws_rel == "." { folder.clone() } else { std.path.join(ws_rel, folder) }
+    let lesson_abs = resolve_abs_dir(cwd, lesson_dir)
+
+    if !scaffold_lesson(cfg, ch, lesson_dir, lesson_abs) {
+        println("  $fail_tag  could not scaffold ritual in $lesson_dir")
+        return 1
+    }
+    try { write_workspace_meta(ws_rel, ch.id, folder)? } catch {
+        _ => {
+            println("  $fail_tag  could not write .rite-workspace.json")
+            return 1
+        }
+    }
+    let _ = sync_last_lesson_live(cfg, port, ch.id)
+
+    let num_txt = "${pad2(idx + 1)} ·"
+    let num_s = muted(color, num_txt)
+    let title_s = bone(color, ch.title)
+    let meta_txt = "(${ch.track} · +${ch.xp} XP)"
+    let meta_s = muted(color, meta_txt)
+    let edit_path = std.path.join(std.path.join(lesson_dir, "src"), ch.moduleFile)
+    let next_cmd = if ws_rel == "." { "rite check".clone() } else { "cd $ws_display && rite check" }
+    println("")
+    println("  $brand  $ready_lbl  $ws_s")
+    println("  $num_s $title_s  $meta_s")
+    print_kv(color, "Edit   ", edit_path)
+    print_kv(color, "Next   ", next_cmd)
+    print_kv(color, "Advance", "rite next")
+    println("")
+    0
+}
+
+priv fn cmd_next(cfg: Config, custom_dir: str, port: u16) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
+{
+    let color = use_color()
+    let cwd = env_non_empty("PWD") ?? "."
+    let manifest = load_manifest(cfg)
+    let state = load_state(cfg)
+    let brand = bold_crimson(color, "RITE")
+    let fail_tag = bold_crimson(color, "FAIL")
+
+    let base_abs = if custom_dir.len() > 0 {
+        resolve_abs_dir(cwd, custom_dir)
+    } else if find_workspace_root(cwd) is .Some(root) {
+        resolve_abs_dir(cwd, root)
+    } else {
+        resolve_abs_dir(cwd, ".")
+    }
+
+    let current_id = if read_bound_lesson_id(cwd) is .Some(id) {
+        id
+    } else if is_workspace_dir(base_abs) {
+        read_json_str_field(std.path.join(base_abs, ".rite-workspace.json"), "activeLessonId") ?? ""
+    } else {
+        ""
+    }
+    let skip_id = if current_id.len() > 0 && !is_solved(state, current_id) {
+        current_id
+    } else {
+        ""
+    }
+
+    let .Some(idx) = find_next_unsolved_index(manifest, state, skip_id) else {
+        let tot = manifest.challenges.len()
+        let done_hdr = bold_crimson(color, "RITE COMPLETE")
+        let done_info = bone(color, "$tot/$tot rituals solved · ${state.xp} XP")
+        println("")
+        println("  $done_hdr  $done_info")
+        print_kv(color, "Inspect:", "rite status")
+        println("")
+        return 0
+    }
+
+    let ch = manifest.challenges[idx]
+    let folder = lesson_folder_name(idx, ch.id)
+    let lesson_abs = std.path.join(base_abs, folder)
+    if !scaffold_lesson(cfg, ch, lesson_abs, lesson_abs) {
+        println("  $fail_tag  could not scaffold $folder")
+        return 1
+    }
+    if is_workspace_dir(base_abs) {
+        let _ = try { write_workspace_meta(base_abs, ch.id, folder)? }
+    }
+    let synced = sync_last_lesson_live(cfg, port, ch.id)
+
+    let num = pad2(idx + 1)
+    let tot = manifest.challenges.len()
+    let rel_folder = display_rel(cwd, lesson_abs)
+    let edit_path = std.path.join(std.path.join(rel_folder, "src"), ch.moduleFile)
+    let sync_tag = if synced { " · synced" } else { "" }
+    let meta_txt = "$num/$tot · ${ch.track} · +${ch.xp} XP$sync_tag"
+    let meta_s = muted(color, meta_txt)
+    let title_s = bold_bone(color, ch.title)
+    let goal_lines = goal_brief(ch.goal, 66)
+    let watch_hint = muted(color, "(or: rite watch)")
+    let next_lbl = muted(color, "Next")
+    let check_cmd = bone(color, "rite check")
+
+    println("")
+    println("  $brand  $meta_s")
+    println("  $title_s")
+    for gl in goal_lines {
+        let g = muted(color, gl)
+        println("  $g")
+    }
+    print_kv(color, "Edit", edit_path)
+    println("  $next_lbl  $check_cmd  $watch_hint")
+    println("")
+    0
+}
+
+priv fn cmd_hint(cfg: Config, explicit_id: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let color = use_color()
+    let cwd = env_non_empty("PWD") ?? "."
+    let state = load_state(cfg)
+    let lid = if explicit_id.len() > 0 {
+        explicit_id.clone()
+    } else {
+        let (_dir, found_id) = resolve_check_target(cwd, state)
+        found_id
+    }
+    let manifest = load_manifest(cfg)
+    let .Some(idx) = find_challenge_index(manifest, lid) else {
+        let brand = bold_crimson(color, "RITE")
+        let msg = muted(color, "pass a lesson id or run inside a Rite workspace.")
+        println("  $brand  $msg")
+        return 1
+    }
+    let ch = manifest.challenges[idx]
+    let hdr = bold_crimson(color, "HINT")
+    let cid = bone(color, ch.id)
+    println("")
+    println("  $hdr  $cid")
+    for i in 0..ch.verifyHints.len() {
+        let n_txt = "${i + 1}."
+        let n_s = muted(color, n_txt)
+        println("  $n_s ${ch.verifyHints[i]}")
+    }
+    println("")
+    0
+}
+
+priv fn cmd_check(cfg: Config, explicit_id: str, port: u16) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio }
+{
+    let color = use_color()
+    let cwd = env_non_empty("PWD") ?? "."
+    let prev_state = load_state(cfg)
+    let (target_dir, detected_id) = resolve_check_target(cwd, prev_state)
+    let lid = if explicit_id.len() > 0 { explicit_id.clone() } else { detected_id }
+    let bver = blood_version()
+    let hash = hash_dir_blood(target_dir)
+    let brand = bold_crimson(color, "RITE")
+    let lid_s = bone(color, lid)
+    let sha_txt = "sha:$hash"
+    let sha_s = muted(color, sha_txt)
+
+    println("")
+    println("  $brand  $lid_s  $sha_s")
+
+    let (passed, steps, output, duration_ms) = verify_project_dir(target_dir)
+    for s in steps {
+        let icon = if s.ok { bold_bone(color, "[PASS]") } else { bold_crimson(color, "[FAIL]") }
+        let label = pad_right(s.label, 5)
+        let ms_txt = "${s.durationMs}ms"
+        let ms_s = muted(color, ms_txt)
+        let extra = if s.ok {
+            ""
+        } else {
+            let det = crimson(color, s.detail)
+            "  $det"
+        }
+        println("  $icon $label  $ms_s$extra")
+    }
+
+    let ts = iso_now()
+    let sub_id: str = "sub-"
+    sub_id.push(short_id(hash, 8))
+    sub_id.push("-")
+    std.text.push_u64(mut sub_id, duration_ms)
+    let sub = Submission {
+        id: sub_id,
+        lessonId: lid.clone(),
+        passed,
+        durationMs: duration_ms,
+        sourceHash: hash,
+        cliVersion: bver,
+        command: "rite check",
+        source: "cli",
+        output: trim_to(output, 1500),
+        steps,
+        timestamp: ts,
+    }
+    let sub_json = std.json.encode<Submission>(sub)
+    let token = try { get_or_create_token(cfg)? } catch { _ => "" }
+    let synced = if token.len() > 0 {
+        post_submission_to_host(port, token, sub_json)
+    } else {
+        false
+    }
+    if !synced {
+        let _ = try { record_submission(cfg, move sub)? }
+    }
+
+    println("")
+    if passed {
+        let manifest = load_manifest(cfg)
+        let fresh_state = load_state(cfg)
+        let done = solved_count(fresh_state, manifest)
+        let tot = manifest.challenges.len()
+        let xp = challenge_xp(manifest, lid)
+        let ok_hdr = bold_crimson(color, "RITUAL COMPLETE")
+        let xp_txt = "(+$xp XP)"
+        let xp_s = muted(color, xp_txt)
+        let prog_lbl = muted(color, "Progress:")
+        let b = colored_bar(color, done, tot, 20)
+        let ratio_txt = "$done/$tot"
+        let ratio_s = bone(color, ratio_txt)
+        let next_lbl = muted(color, "Next ritual:")
+        let next_cmd = bone(color, "rite next")
+        println("  $ok_hdr  $lid_s  $xp_s")
+        println("  $prog_lbl $b  $ratio_s")
+        if synced {
+            let sync_msg = muted(color, "Synced live to browser")
+            println("  $sync_msg")
+        } else {
+            let run_lbl = muted(color, "Run:")
+            let open_cmd = bone(color, "rite open")
+            println("  $run_lbl $open_cmd")
+        }
+        println("  $next_lbl $next_cmd")
+        println("")
+        0
+    } else {
+        let snippet = first_diagnostic(output)
+        if snippet.len() > 0 {
+            println(snippet)
+            println("")
+        }
+        let nudge_lbl = muted(color, "Need a nudge?")
+        let hint_cmd = bone(color, "rite hint")
+        println("  $nudge_lbl $hint_cmd")
+        println("")
+        1
+    }
+}
+
+priv fn cmd_watch(cfg: Config, explicit_id: str, port: u16) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio }
+{
+    let color = use_color()
+    let cwd = env_non_empty("PWD") ?? "."
+    let state = load_state(cfg)
+    let (target_dir, _lid) = resolve_check_target(cwd, state)
+    let watch_msg = muted(color, "Watching src/*.blood (Ctrl+C to stop)...")
+    println("  $watch_msg")
+    let last_hash = hash_dir_blood(target_dir)
+    let _ = cmd_check(cfg, explicit_id, port)
+    loop (tick: u64 = 0) {
+        if tick > 1_000_000_000 { break 0 }
+        std.sys.Clock.sleep(std.time.millis(300))
+        let h = hash_dir_blood(target_dir)
+        if h != last_hash {
+            last_hash = h
+            let _ = cmd_check(cfg, explicit_id, port)
+        }
+        continue(tick + 1)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let repo_root = detect_repo_root()
+        let cfg = resolve_config(repo_root)
+
+        if args.len() == 0 {
+            cmd_help()
+            return 0
+        }
+        let verb = args[0].clone()
+        let port: u16 = 4242
+        let auto_open = true
+        let track_filter: str = ""
+        let custom_dir: str = ""
+        let pos_arg: str = ""
+
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--no-open" {
+                auto_open = false
+            } else if a == "--port" && i + 1 < args.len() {
+                i += 1
+                let p = std.num.parse_u64(args[i]) ?? 4242
+                port = p.to_u16()
+            } else if a == "--track" && i + 1 < args.len() {
+                i += 1
+                track_filter = args[i].clone()
+            } else if a == "--dir" && i + 1 < args.len() {
+                i += 1
+                custom_dir = args[i].clone()
+            } else if pos_arg.len() == 0 {
+                pos_arg = a.clone()
+            }
+            i += 1
+        }
+
+        match verb {
+            "open" | "serve" | "start" => serve_local(cfg, port, auto_open),
+            "list" => { cmd_list(cfg, track_filter); 0 },
+            "status" => { cmd_status(cfg); 0 },
+            "init" => cmd_init(cfg, pos_arg, custom_dir, port),
+            "next" => cmd_next(cfg, custom_dir, port),
+            "hint" => cmd_hint(cfg, pos_arg),
+            "check" | "verify" | "test" => cmd_check(cfg, pos_arg, port),
+            "watch" => cmd_watch(cfg, pos_arg, port),
+            "token" => {
+                let tok = try { get_or_create_token(cfg)? } catch { _ => "" }
+                println("http://127.0.0.1:$port/?token=$tok")
+                0
+            },
+            "help" | "--help" | "-h" => { cmd_help(); 0 },
+            _ => {
+                println("unknown command '$verb'. Run 'rite help'.")
+                1
+            },
+        }
+    }
+}

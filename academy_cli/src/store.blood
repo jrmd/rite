@@ -1,0 +1,227 @@
+namespace academy
+
+// Local-first persistent store:
+//   token -> ~/.config/rite/token (RITE_CONFIG / BLOOD_ACADEMY_CONFIG / XDG_CONFIG_HOME)
+//   state -> ~/.local/share/rite/state.json (RITE_DATA / BLOOD_ACADEMY_DATA / XDG_DATA_HOME)
+
+pub struct Config {
+    config_dir: str
+    data_dir: str
+    token_path: str
+    state_path: str
+    repo_root: str
+    dist_dir: str
+    manifest_path: str
+}
+
+priv fn env_non_empty(name: str) -> Option<str> needs { std.sys.Env } {
+    let v = std.sys.Env.var(name)
+    if v is .Some(s) && s.len() > 0 { .Some(s) } else { .None }
+}
+
+priv fn home_dir() -> str needs { std.sys.Env } {
+    env_non_empty("HOME") ?? "."
+}
+
+priv fn resolve_data_dir(home: str) -> str needs { std.sys.Env } {
+    env_non_empty("RITE_DATA") ?? (
+        env_non_empty("BLOOD_ACADEMY_DATA") ?? (
+            match env_non_empty("XDG_DATA_HOME") {
+                .Some(x) => std.path.join(x, "rite"),
+                .None => std.path.join(home, ".local/share/rite"),
+            }
+        )
+    )
+}
+
+pub fn resolve_config(repo_root: str) -> Config needs { std.sys.Env, std.sys.Fs } {
+    let home = home_dir()
+    let config_dir = env_non_empty("RITE_CONFIG") ?? (
+        env_non_empty("BLOOD_ACADEMY_CONFIG") ?? (
+            match env_non_empty("XDG_CONFIG_HOME") {
+                .Some(x) => std.path.join(x, "rite"),
+                .None => std.path.join(home, ".config/rite"),
+            }
+        )
+    )
+    let data_dir = resolve_data_dir(home)
+    let repo_dist = std.path.join(repo_root, "dist")
+    let data_dist = std.path.join(data_dir, "dist")
+    let dist_dir = if env_non_empty("DIST_DIR") is .Some(d) {
+        d
+    } else if (std.sys.Fs.exists(repo_dist) ?? false) {
+        repo_dist
+    } else if (std.sys.Fs.exists(data_dist) ?? false) {
+        data_dist
+    } else {
+        repo_dist
+    }
+    let repo_manifest = std.path.join(repo_root, "challenges/manifest.json")
+    let data_ch_manifest = std.path.join(data_dir, "challenges/manifest.json")
+    let data_flat_manifest = std.path.join(data_dir, "manifest.json")
+    let manifest_path = if (std.sys.Fs.exists(repo_manifest) ?? false) {
+        repo_manifest
+    } else if (std.sys.Fs.exists(data_ch_manifest) ?? false) {
+        data_ch_manifest
+    } else if (std.sys.Fs.exists(data_flat_manifest) ?? false) {
+        data_flat_manifest
+    } else {
+        repo_manifest
+    }
+    Config {
+        token_path: std.path.join(config_dir, "token"),
+        state_path: std.path.join(data_dir, "state.json"),
+        config_dir,
+        data_dir,
+        repo_root: repo_root.clone(),
+        dist_dir,
+        manifest_path,
+    }
+}
+
+pub fn detect_repo_root() -> str needs { std.sys.Env, std.sys.Fs } {
+    if env_non_empty("RITE_ROOT") is .Some(r) {
+        return r
+    }
+    if env_non_empty("BLOOD_ACADEMY_ROOT") is .Some(r) {
+        return r
+    }
+    let cwd = env_non_empty("PWD") ?? "."
+    let cand = std.path.join(cwd, "challenges/manifest.json")
+    if (std.sys.Fs.exists(cand) ?? false) {
+        return cwd
+    }
+    let data_dir = resolve_data_dir(home_dir())
+    let data_ch_cand = std.path.join(data_dir, "challenges/manifest.json")
+    let data_flat_cand = std.path.join(data_dir, "manifest.json")
+    if (std.sys.Fs.exists(data_ch_cand) ?? false) || (std.sys.Fs.exists(data_flat_cand) ?? false) {
+        return data_dir
+    }
+    cwd
+}
+
+pub fn get_or_create_token(cfg: Config) -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    if (std.sys.Fs.exists(cfg.token_path) ?? false) {
+        let existing = try { std.sys.Fs.read_text(cfg.token_path)? } catch {
+            std.Malformed { .. } => "",
+            std.sys.IoError { .. } => "",
+        }
+        let clean = existing.trim()
+        if clean.len() >= 16 { return clean }
+    }
+    std.sys.Fs.make_dir_all(cfg.config_dir)?
+    let raw = try { std.sys.Random.bytes(16)? } catch {
+        std.os.Errno { code } => fail std.sys.io_of(code, "random"),
+    }
+    let token: str = "rite_local_"
+    token.push(hex_of_bytes(raw))
+    std.sys.Fs.write_atomic(cfg.token_path, token)?
+    token
+}
+
+pub fn load_manifest(cfg: Config) -> Manifest needs { std.sys.Fs } {
+    let empty = Manifest {
+        generatedAt: "",
+        version: "0.1.0",
+        bloodVersion: "0.0.19",
+        totalLessons: 0,
+        challenges: [],
+    }
+    let raw = try { std.sys.Fs.read_text(cfg.manifest_path)? } catch { _ => return empty }
+    try { std.json.decode<Manifest>(raw)? } catch { _ => empty }
+}
+
+pub fn load_manifest_raw(cfg: Config) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(cfg.manifest_path)? } catch {
+        _ => "{\"generatedAt\":\"\",\"version\":\"0.1.0\",\"bloodVersion\":\"0.0.19\",\"totalLessons\":0,\"challenges\":[]}",
+    }
+}
+
+pub fn load_state(cfg: Config) -> ProgressState needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(cfg.state_path) ?? false) {
+        return empty_state()
+    }
+    let raw = try { std.sys.Fs.read_text(cfg.state_path)? } catch { _ => return empty_state() }
+    try { std.json.decode<ProgressState>(raw)? } catch { _ => empty_state() }
+}
+
+pub fn save_state_atomic(cfg: Config, state: ProgressState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cfg.data_dir)?
+    let encoded = std.json.encode<ProgressState>(state)
+    std.sys.Fs.write_atomic(cfg.state_path, encoded)?
+}
+
+pub fn merge_progress(cfg: Config, patch: ProgressPatch) -> ProgressState needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cur = load_state(cfg)
+    let manifest = load_manifest(cfg)
+    let next = ProgressState {
+        completedLessons: union_strs(cur.completedLessons, patch.completedLessons),
+        passedQuizzes: union_strs(cur.passedQuizzes, patch.passedQuizzes),
+        solvedChallenges: union_strs(cur.solvedChallenges, patch.solvedChallenges),
+        bookmarks: union_strs(cur.bookmarks, patch.bookmarks),
+        lastLessonId: match patch.lastLessonId {
+            .Some(id) => .Some(id.clone()),
+            .None => cur.lastLessonId,
+        },
+        xp: 0,
+        submissions: cur.submissions,
+        workspaceBindings: cur.workspaceBindings,
+    }
+    next.xp = recompute_xp(next, manifest)
+    save_state_atomic(cfg, next)?
+    next
+}
+
+pub fn record_submission(cfg: Config, move sub: Submission) -> (ProgressState, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cur = load_state(cfg)
+    let manifest = load_manifest(cfg)
+    let newly_solved = sub.passed && !has_str(cur.solvedChallenges, sub.lessonId)
+
+    let completed = cur.completedLessons
+    let solved = cur.solvedChallenges
+    if sub.passed {
+        push_unique(mut completed, sub.lessonId)
+        push_unique(mut solved, sub.lessonId)
+    }
+
+    let subs: Vec<Submission> = []
+    subs.push(move sub)
+    let limit = if cur.submissions.len() > 49 { 49 } else { cur.submissions.len() }
+    for i in 0..limit {
+        subs.push(cur.submissions[i].clone())
+    }
+
+    let next = ProgressState {
+        completedLessons: completed,
+        passedQuizzes: cur.passedQuizzes,
+        solvedChallenges: solved,
+        bookmarks: cur.bookmarks,
+        lastLessonId: cur.lastLessonId,
+        xp: 0,
+        submissions: subs,
+        workspaceBindings: cur.workspaceBindings,
+    }
+    next.xp = recompute_xp(next, manifest)
+    save_state_atomic(cfg, next)?
+    (next, newly_solved)
+}
+
+pub fn register_binding_and_last(cfg: Config, lesson_id: str, dir: str) -> ProgressState needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cur = load_state(cfg)
+    let found = false
+    for b in mut cur.workspaceBindings {
+        if b.lessonId == lesson_id {
+            b.dir = dir.clone()
+            found = true
+        }
+    }
+    if !found {
+        cur.workspaceBindings.push(WorkspaceBinding {
+            lessonId: lesson_id.clone(),
+            dir: dir.clone(),
+        })
+    }
+    cur.lastLessonId = .Some(lesson_id.clone())
+    save_state_atomic(cfg, cur)?
+    cur
+}

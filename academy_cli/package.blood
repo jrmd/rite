@@ -1,0 +1,4 @@
+Package {
+    name: "academy_cli"
+    entry: "academy.main"
+}

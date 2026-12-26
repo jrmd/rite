@@ -1,0 +1,234 @@
+namespace academy
+
+// Real local `blood` compiler runner (load, test, check, lint).
+
+pub fn find_blood_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    if env_non_empty("BLOOD_BIN") is .Some(b) {
+        return b
+    }
+    let home = env_non_empty("HOME") ?? ""
+    if home.len() > 0 {
+        let p1 = std.path.join(home, ".blood/bin/blood")
+        if (std.sys.Fs.exists(p1) ?? false) { return p1 }
+        let p2 = std.path.join(home, ".local/blood/blood")
+        if (std.sys.Fs.exists(p2) ?? false) { return p2 }
+    }
+    "blood"
+}
+
+priv fn exit_code_of(ex: std.sys.Exit) -> i32 {
+    match ex {
+        .Code { code } => code.to_i32(),
+        .Signal { number } => 128 + number.to_i32(),
+        .Unknown => -1,
+    }
+}
+
+pub fn blood_version() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: find_blood_bin(),
+        args: ["--version"],
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 5_000_000_000,
+    }
+    let res = try { std.sys.run_bytes(cmd, 65_536)? } catch { _ => return "blood (unavailable)" }
+    let text = strip_ansi(res.stdout).trim()
+    if text.len() > 0 { text } else { "blood (unknown)" }
+}
+
+priv fn run_step(
+    blood_bin: str,
+    cwd: str,
+    label: str,
+    args: Vec<str>,
+    allow_exit_2: bool,
+) -> (StepResult, str) needs { std.sys.Process, std.sys.Clock } {
+    let cmd_str: str = "blood"
+    for a in args {
+        cmd_str.push(" ")
+        cmd_str.push(a)
+    }
+    let cmd = std.sys.Command {
+        program: blood_bin.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 15_000_000_000,
+    }
+    let t0 = std.sys.Clock.now()
+    let out = try {
+        std.sys.run_bytes(cmd, 262_144)?
+    } catch {
+        std.sys.IoError { kind: _, path } => {
+            let ms = (std.sys.Clock.now() - t0) / 1_000_000
+            return (
+                StepResult {
+                    label: label.clone(),
+                    command: cmd_str,
+                    ok: false,
+                    durationMs: ms,
+                    detail: "spawn failed: $path",
+                },
+                "spawn failed: $path",
+            )
+        }
+    }
+    let ms = (std.sys.Clock.now() - t0) / 1_000_000
+    let code = exit_code_of(out.status)
+    let combined: str = ""
+    let so = strip_ansi(out.stdout).trim()
+    let se = strip_ansi(out.stderr).trim()
+    if so.len() > 0 { combined.push(so) }
+    if se.len() > 0 {
+        if combined.len() > 0 { combined.push("\n") }
+        combined.push(se)
+    }
+    let ok = if out.timed_out {
+        false
+    } else if code == 0 {
+        true
+    } else if allow_exit_2 && code == 2 {
+        true
+    } else {
+        false
+    }
+    let detail = if out.timed_out {
+        "timed out"
+    } else if allow_exit_2 && code == 2 {
+        "skipped (0 tests matched)"
+    } else if ok {
+        "ok"
+    } else {
+        "exit $code"
+    }
+    (
+        StepResult {
+            label: label.clone(),
+            command: cmd_str,
+            ok,
+            durationMs: ms,
+            detail,
+        },
+        combined,
+    )
+}
+
+pub fn hash_dir_blood(dir: str) -> str needs { std.sys.Fs } {
+    let h = std.hash.Blake3.new()
+    let src_dir = std.path.join(dir, "src")
+    let entries = try { std.sys.Fs.list(src_dir)? } catch { _ => [] }
+    for entry in entries {
+        if entry.name.ends_with(".blood") {
+            let fp = std.path.join(src_dir, entry.name)
+            h.update(entry.name)
+            let bytes = try { std.sys.Fs.read(fp)? } catch { _ => [] }
+            h.update(bytes)
+        }
+    }
+    let digest = h.finish()
+    let full = hex_of_bytes(digest)
+    short_id(full, 12)
+}
+
+pub fn verify_project_dir_with(blood_bin: str, dir: str) -> (bool, Vec<StepResult>, str, u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let steps: Vec<StepResult> = []
+    let log: str = ""
+
+    let (s1, o1) = run_step(blood_bin, dir, "load", ["load", "."], false)
+    let ok1 = s1.ok
+    steps.push(move s1)
+    if !ok1 {
+        log.push("$ blood load .\n")
+        log.push(trim_to(o1, 2000))
+        let total = (std.sys.Clock.now() - t0) / 1_000_000
+        return (false, steps, log, total)
+    }
+
+    let (s2, o2) = run_step(blood_bin, dir, "test", ["test"], true)
+    let ok2 = s2.ok
+    steps.push(move s2)
+    if !ok2 {
+        log.push("$ blood test\n")
+        log.push(trim_to(o2, 2000))
+    }
+
+    let (s3, o3) = run_step(blood_bin, dir, "check", ["check"], false)
+    let ok3 = s3.ok
+    steps.push(move s3)
+    if !ok3 {
+        if log.len() > 0 { log.push("\n\n") }
+        log.push("$ blood check\n")
+        log.push(trim_to(o3, 2000))
+    }
+
+    let (s4, o4) = run_step(blood_bin, dir, "lint", ["lint"], false)
+    let ok4 = s4.ok
+    steps.push(move s4)
+    if !ok4 {
+        if log.len() > 0 { log.push("\n\n") }
+        log.push("$ blood lint\n")
+        log.push(trim_to(o4, 2000))
+    }
+
+    let all_ok = ok1 && ok2 && ok3 && ok4
+    if all_ok && log.len() == 0 {
+        log.push(trim_to(o2, 1200))
+        if o4.len() > 0 {
+            log.push("\n")
+            log.push(trim_to(o4, 600))
+        }
+    }
+    let total = (std.sys.Clock.now() - t0) / 1_000_000
+    (all_ok, steps, log, total)
+}
+
+pub fn verify_project_dir(dir: str) -> (bool, Vec<StepResult>, str, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    verify_project_dir_with(find_blood_bin(), dir)
+}
+
+pub fn verify_snippet_temp(blood_bin: str, code: str) -> VerifySnippetResp needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } {
+    if code.len() == 0 || code.len() > 65_536 {
+        return VerifySnippetResp {
+            ok: false,
+            passed: false,
+            steps: [],
+            output: "Snippet must be between 1 and 65536 bytes.",
+            durationMs: 0,
+        }
+    }
+    let r: Vec<u8> = try { std.sys.Random.bytes(8)? } catch { _ => b"01234567" }
+    let tmp = "/tmp/rite-snippet-"
+    tmp.push(hex_of_bytes(r))
+    let src_dir = std.path.join(tmp, "src")
+    let prep_ok = try {
+        std.sys.Fs.make_dir_all(src_dir)?
+        std.sys.Fs.write_atomic(std.path.join(tmp, "package.blood"), "Package { name: \"snippet\" }\n")?
+        std.sys.Fs.write_atomic(std.path.join(src_dir, "main.blood"), code)?
+        true
+    } catch {
+        _ => false,
+    }
+    if !prep_ok {
+        try { std.sys.Fs.remove_tree(tmp)? } catch { _ => () }
+        return VerifySnippetResp {
+            ok: false,
+            passed: false,
+            steps: [],
+            output: "Could not create temp directory for compilation.",
+            durationMs: 0,
+        }
+    }
+    let (passed, steps, output, duration_ms) = verify_project_dir_with(blood_bin, tmp)
+    try { std.sys.Fs.remove_tree(tmp)? } catch { _ => () }
+    VerifySnippetResp {
+        ok: true,
+        passed,
+        steps,
+        output,
+        durationMs: duration_ms,
+    }
+}
