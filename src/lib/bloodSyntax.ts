@@ -1,4 +1,4 @@
-// Blood 0.0.19 syntax tokenizer matching blood-lang.org's exact palette
+// Blood 0.0.24 syntax tokenizer matching blood-lang.org's exact palette
 
 export type TokenKind =
   | 'k' // keyword (#dc1f3a)

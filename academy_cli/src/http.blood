@@ -1,6 +1,6 @@
 namespace academy
 
-// Pure Blood 0.0.19 HTTP/1.1 + Static SPA + REST API + Live SSE Server!
+// Pure Blood 0.0.24 HTTP/1.1 + Static SPA + REST API + Live SSE Server!
 // Zero FFI, zero external packages, native TCP via std.sys.Net, concurrent
 // connections via std.tasks.scope + std.sync.Shared<std.sync.Mutex<EventHub>>.
 
@@ -397,7 +397,7 @@ priv fn handle_connection(
         let resp = HealthResp {
             ok: true,
             mode: "local",
-            runtime: "blood 0.0.19",
+            runtime: "blood 0.0.24",
             bloodVersion: bver.clone(),
             challengeCount: manifest.challenges.len(),
             hasDist: has_dist,
@@ -530,7 +530,7 @@ pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
 
     let url = "http://127.0.0.1:$port/?token=$token"
     std.sys.Stdio.eprintln("")
-    std.sys.Stdio.eprintln("RITE  native blood 0.0.19 host")
+    std.sys.Stdio.eprintln("RITE  native blood 0.0.24 host")
     std.sys.Stdio.eprintln("  Website   $url")
     std.sys.Stdio.eprintln("  API       http://127.0.0.1:$port/api")
     std.sys.Stdio.eprintln("  SSE       http://127.0.0.1:$port/api/events")

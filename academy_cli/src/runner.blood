@@ -133,7 +133,7 @@ pub fn hash_dir_blood(dir: str) -> str needs { std.sys.Fs } {
     short_id(full, 12)
 }
 
-pub fn verify_project_dir_with(blood_bin: str, dir: str) -> (bool, Vec<StepResult>, str, u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+pub fn verify_project_dir_with(blood_bin: str, dir: str) -> (bool, Vec<StepResult>, str, u64) needs { std.sys.Process, std.sys.Clock } {
     let t0 = std.sys.Clock.now()
     let steps: Vec<StepResult> = []
     let log: str = ""

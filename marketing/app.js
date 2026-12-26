@@ -44,7 +44,7 @@ const RITUAL_STEPS = {
     status: "synced",
     title: "zsh · my-rite/01-core-setup-workflow",
     stage: "verify & sync XP",
-    files: "blood 0.0.19 · /api/events",
+    files: "blood 0.0.24 · /api/events",
     toast: true,
     lines: [
       { type: "cmd", text: "rite check", delay: 220 },

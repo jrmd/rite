@@ -49,7 +49,7 @@ const CORE_COMMANDS: CommandSpec[] = [
       { text: 'typecheck + ownership: 14/14 certified', tone: 'ok' },
       { text: 'ok: checkout bound in 118ms', tone: 'ok' },
     ],
-    note: '`blood load DIR` binds the checkout into the local store and checks the whole workspace. Subsequent edits auto-sync on the default branch unless `--frozen` is passed.',
+    note: '`blood load DIR` binds the checkout into the local store and checks the whole workspace. Subsequent edits auto-sync on the default branch unless `--read-only-store` is passed (`--frozen` means `--locked` + `--offline` with caching on).',
   },
   {
     id: 'test',
@@ -93,7 +93,7 @@ const CORE_COMMANDS: CommandSpec[] = [
     ok: true,
     meta: 'finish gate',
     output: [
-      { text: 'checking package app (0.0.19)', tone: 'muted' },
+      { text: 'checking package app (0.0.24)', tone: 'muted' },
       { text: '  types & refinements .... ok', tone: 'stone' },
       { text: '  ownership & views ...... ok (zero-rc certified)', tone: 'stone' },
       { text: '  effects & providers .... ok (Host wired in main)', tone: 'stone' },
@@ -115,7 +115,7 @@ const CORE_COMMANDS: CommandSpec[] = [
       { text: '  hint: re-run with `blood lint --fix --dry-run`', tone: 'muted' },
       { text: 'summary: 0 errors, 1 warning (pass --dead for unused items)', tone: 'bone' },
     ],
-    note: '`blood lint` enforces Blood 0.0.19 idioms (dot-call methods, lexicon naming rules, dead code via `--dead`). It leaves files untouched unless `--fix` is explicit.',
+    note: '`blood lint` enforces Blood 0.0.24 idioms (dot-call methods, lexicon naming rules, dead code via `--dead`). It leaves files untouched unless `--fix` is explicit.',
   },
   {
     id: 'build-wasm',
@@ -160,7 +160,7 @@ const CORE_COMMANDS: CommandSpec[] = [
     ok: true,
     meta: 'packages',
     output: [
-      { text: 'resolved pkg/http (0.0.19 std-bundled)', tone: 'muted' },
+      { text: 'resolved pkg/http (0.0.24 std-bundled)', tone: 'muted' },
       { text: 'updated package.blood: added Dep { name: "http", ... }', tone: 'bone' },
       { text: 'updated blood.lock (sha256 verified)', tone: 'stone' },
       { text: 'note: pkg/http/tls is unaudited in 0.x (not for production)', tone: 'crimson' },
@@ -173,7 +173,7 @@ const CORE_COMMANDS: CommandSpec[] = [
 const EXTRA_COMMANDS: Record<string, { ok: boolean; output: OutLine[]; note: string }> = {
   'blood --version': {
     ok: true,
-    output: [{ text: 'blood 0.0.19 (std-store synced)', tone: 'bone' }],
+    output: [{ text: 'blood 0.0.24 (std-store synced)', tone: 'bone' }],
     note: 'Version matches the paired `std-store` archive (`sysroot.k2`).',
   },
   'blood --help': {
@@ -248,7 +248,7 @@ function resolveCommand(raw: string): { ok: boolean; output: OutLine[]; note: st
         { text: `error: command \`${normalized}\` is not modeled in this simulator`, tone: 'err' },
         { text: `hint: try one of the 9 preset commands above, or type \`help\` (got verb \`${verb}\`)`, tone: 'muted' },
       ],
-      note: 'This sandbox models the core Blood 0.0.19 workflow commands. Click any preset pill or type `help` to see all supported commands.',
+      note: 'This sandbox models the core Blood 0.0.24 workflow commands. Click any preset pill or type `help` to see all supported commands.',
     }
   }
   return {
@@ -267,8 +267,8 @@ export function CliSim() {
       id: 1,
       command: 'blood --version',
       ok: true,
-      output: [{ text: 'blood 0.0.19 (std-store synced)', tone: 'bone' }],
-      note: 'Click any command below or type directly into the prompt to explore the Blood 0.0.19 CLI workflow.',
+      output: [{ text: 'blood 0.0.24 (std-store synced)', tone: 'bone' }],
+      note: 'Click any command below or type directly into the prompt to explore the Blood 0.0.24 CLI workflow.',
     },
   ])
   const [input, setInput] = useState('')
@@ -380,7 +380,7 @@ export function CliSim() {
         id: nextId.current++,
         command: 'blood --version',
         ok: true,
-        output: [{ text: 'blood 0.0.19 (std-store synced)', tone: 'bone' }],
+        output: [{ text: 'blood 0.0.24 (std-store synced)', tone: 'bone' }],
         note: 'Terminal cleared. Click a preset or type a Blood command to inspect its output.',
       },
     ])
@@ -410,7 +410,7 @@ export function CliSim() {
             CLI Simulator
           </span>
           <span className="border border-[#262626] bg-[#0a0a0a] px-1.5 py-0.5 text-[10px] text-[#a8a195]">
-            blood 0.0.19
+            blood 0.0.24
           </span>
         </div>
 

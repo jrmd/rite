@@ -7,11 +7,11 @@ export const TRACKS: TrackMeta[] = [
     shortTitle: 'Core',
     tagline: 'Zero-RC ownership, typed effects, and verified contracts.',
     description:
-      'Start here if Blood is new to you. Learn storage costs, lexical views, typed effects, linear resources, and zero-RC 24-byte buffers straight from real Blood 0.0.19 code.',
+      'Start here if Blood is new to you. Learn storage costs, lexical views, typed effects, linear resources, and zero-RC 24-byte buffers straight from real Blood 0.0.24 code.',
     image: '/images/track-core.jpg',
     accentStamp: 'START HERE',
     outcomes: [
-      'Read and write idiomatic Blood 0.0.19 syntax with no old forms',
+      'Read and write idiomatic Blood 0.0.24 syntax with no old forms',
       'Reason about Copy, affine move, linear resources, and lexical view borrows',
       'Wire capabilities with needs, fails, provide, and swap fakes in tests',
       'Use refined where types, stateful loops, pattern matching, and the blood CLI',

@@ -639,7 +639,7 @@ test "stateless Limit layers swap cleanly" {
 }`,
         caption: 'No trailing `;` on service op signatures, and `-> ReturnType` always comes before `needs`/`fails`.',
         highlights: [
-          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.19.' },
+          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.24.' },
           { line: 11, note: 'Single-service layers use `Service.Impl` naming so `provide { Limit.Small }` reads cleanly bare.' },
           { line: 23, note: 'Stateful layers may declare `needs`, `fails`, and `view`/`move` constructor params (never `mut`).' },
           { line: 26, note: 'A layer `defer` is one direct non-generic call with no nested call arguments; it runs LIFO on `provide` exit.' },
@@ -820,10 +820,11 @@ pub layer Limit.Base(n: u64): Limit {
     fn max() -> u64 { n }
 }
 
-pub layer Limit.FromFile(path: str): Limit needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
-    let raw = std.sys.Fs.read_text(path)?
-    let parsed = std.num.parse_u64(raw.trim())?
-    fn max() -> u64 { parsed }
+pub layer Limit.FromFile(path: str): Limit needs { std.sys.Fs } {
+    fn max() -> u64 {
+        let raw = std.sys.Fs.read_text(path) ?? "0"
+        std.num.parse_u64(raw.trim()) ?? 0
+    }
 }
 
 /// Wrapping layer transforms whatever Limit lies below it.
@@ -949,10 +950,11 @@ pub layer Limit.Capped(hi: u64): Limit needs { Limit } {
     }
 }
 
-pub layer Limit.FromFile(path: str): Limit needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
-    let text = std.sys.Fs.read_text(path)?
-    let parsed = std.num.parse_u64(text.trim())?
-    fn max() -> u64 { parsed }
+pub layer Limit.FromFile(path: str): Limit needs { std.sys.Fs } {
+    fn max() -> u64 {
+        let text = std.sys.Fs.read_text(path) ?? "0"
+        std.num.parse_u64(text.trim()) ?? 0
+    }
 }
 
 test "capped file limit" {
@@ -1208,7 +1210,7 @@ test "frame round-trip borrows directly from the buffer" {
       },
       {
         kind: 'table',
-        title: 'Wire encoding helpers in Blood 0.0.19',
+        title: 'Wire encoding helpers in Blood 0.0.24',
         headers: ['Tool', 'Behavior', 'Allocation Cost'],
         rows: [
           ['`std.bytes.Reader`', '`u8()`, `u{16,32,64}_{le,be}()`, `take(n)`, `skip(n)`, `pos()`, `remaining()`', 'Zero-alloc, `Copy`, borrows `[u8]`'],
@@ -1278,7 +1280,7 @@ pub fn encode_record(mut out: std.bytes.Bytes, id: u16, msg: [u8]) {
     let _ = msg
 }
 
-pub fn decode_record(mut r: std.bytes.Reader) -> Option<(u16, view [u8])> {
+pub fn decode_record(mut r: std.bytes.Reader) -> Option<(u16, [u8])> {
     // TODO: bookmark r, read len, check len >= 2, read id, take(len - 2)
     let _ = r
     .None
@@ -1302,19 +1304,19 @@ pub fn encode_record(mut out: std.bytes.Bytes, id: u16, msg: [u8]) {
     out.put_u32_be(at, body_len)
 }
 
-pub fn decode_record(mut r: std.bytes.Reader) -> Option<(u16, view [u8])> {
-    let saved = r
+pub fn decode_record(mut r: std.bytes.Reader) -> Option<(u16, [u8])> {
+    let saved_pos = r.pos()
     let len = r.u32_be()?.to_u64()
     if len < 2 {
-        r = saved
+        let _ = r.seek(saved_pos)
         return .None
     }
     let .Some(id) = r.u16_be() else {
-        r = saved
+        let _ = r.seek(saved_pos)
         return .None
     }
     let .Some(body) = r.take(len - 2) else {
-        r = saved
+        let _ = r.seek(saved_pos)
         return .None
     }
     .Some((id, body))
@@ -1393,11 +1395,13 @@ pub fn write_atomic_frame(path: str, payload: [u8]) -> () needs { std.sys.Fs } f
 
 /// Maps an immutable file read-only without copying into a heap Vec.
 pub fn read_magic_mmap(path: str) -> u32 needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
 
     let mapping = std.sys.Fs.mmap_ro_fd(fd)?
-    defer std.sys.Fs.munmap(move mapping)
+    defer {
+        try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () }
+    }
 
     let r = std.bytes.Reader.new(mapping.view_of())
     r.u32_be() ?? 0
@@ -1414,14 +1418,14 @@ pub fn read_magic_mmap(path: str) -> u32 needs { std.sys.Fs } fails { std.sys.Io
         title: 'Returning a linear Fd after fallible validation',
         avoidLabel: 'Avoid: ? inside defer or unconditional defer before return',
         avoid: `pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     // Rejected: jump_out_of_defer
     defer { validate(fd)? }
     fd
 }`,
         preferLabel: 'Prefer: errdefer for fallible setup before returning Fd',
         prefer: `pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     errdefer std.sys.Fs.close_quiet(move fd)
     validate(fd)?
     fd
@@ -1455,7 +1459,7 @@ pub fn read_magic_mmap(path: str) -> u32 needs { std.sys.Fs } fails { std.sys.Io
         prompt: 'Fix this helper: replace `/* */` with `///` and switch `defer` to `errdefer` so `fd` stays open when returning on success.',
         brokenCode: `/* Opens fd and verifies header before returning ownership */
 pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     probe(fd)?
     fd
@@ -1463,7 +1467,7 @@ pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys
         hint: 'Use `///` for doc comments and `errdefer std.sys.Fs.close_quiet(move fd)` so cleanup only runs if `probe(fd)?` fails.',
         solutionCode: `/// Opens fd and verifies header before returning ownership
 pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     errdefer std.sys.Fs.close_quiet(move fd)
     probe(fd)?
     fd
@@ -1479,18 +1483,20 @@ pub fn open_checked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys
       starterCode: `namespace adv.fd_lab
 
 pub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError } {
-    // TODO: open ReadOnly, defer close_quiet, mmap_ro_fd, defer munmap, parse with Reader
+    // TODO: open Read, defer close_quiet, mmap_ro_fd, defer ReadMap.close, parse with Reader
     let _ = path
     (0, 0)
 }`,
       solutionCode: `namespace adv.fd_lab
 
 pub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadOnly)?
+    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
 
     let mapping = std.sys.Fs.mmap_ro_fd(fd)?
-    defer std.sys.Fs.munmap(move mapping)
+    defer {
+        try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () }
+    }
 
     let r = std.bytes.Reader.new(mapping.view_of())
     let ver = r.u16_be() ?? 0
@@ -1500,7 +1506,7 @@ pub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails 
       cliCommand: 'blood check src/fd_lab.blood',
       verifyHints: [
         'Consume both `fd` and `mapping` with `move` inside their `defer` statements.',
-        'Register `defer std.sys.Fs.munmap(move mapping)` after `defer std.sys.Fs.close_quiet(move fd)` so `munmap` runs first (LIFO).',
+        'Register `defer { try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () } }` after `defer std.sys.Fs.close_quiet(move fd)` so unmapping runs first (LIFO).',
       ],
     },
   },
@@ -2026,31 +2032,31 @@ test "deterministic fibers run virtual time instantly" {
       goal: 'Write `first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound }` using `race_ok` where `0` fails `.NotFound` and non-zero succeeds after sleeping `5ms`, then verify it under `Tasks.Deterministic` and `SimClock`.',
       starterCode: `namespace adv.fanout_lab
 
-priv fn probe(v: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound } {
-    if v == 0 { fail .NotFound }
-    std.tasks.sleep(std.time.millis(5))
+priv fn probe(v: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound, std.tasks.Cancelled } {
+    if v == 0 { fail std.NotFound {} }
+    std.tasks.sleep(std.time.millis(5))?
     v
 }
 
-pub fn first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound } {
+pub fn first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound, std.tasks.Cancelled } {
     // TODO: use race_ok so a failing branch does not cancel the healthy one
     probe(a)?
 }
 
 test "deterministic race_ok" {
     provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock } {
-        assert first_valid(0, 7) == 7
+        assert first_valid(0, 7)? == 7
     }
 }`,
       solutionCode: `namespace adv.fanout_lab
 
-priv fn probe(v: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound } {
-    if v == 0 { fail .NotFound }
-    std.tasks.sleep(std.time.millis(5))
+priv fn probe(v: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound, std.tasks.Cancelled } {
+    if v == 0 { fail std.NotFound {} }
+    std.tasks.sleep(std.time.millis(5))?
     v
 }
 
-pub fn first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound } {
+pub fn first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.NotFound, std.tasks.Cancelled } {
     race_ok {
         probe(a)?,
         probe(b)?
@@ -2059,7 +2065,7 @@ pub fn first_valid(a: u64, b: u64) -> u64 needs { std.tasks.Tasks } fails { std.
 
 test "deterministic race_ok" {
     provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock } {
-        assert first_valid(0, 7) == 7
+        assert first_valid(0, 7)? == 7
     }
 }`,
       cliCommand: 'blood test --engine vm src/fanout_lab.blood',
@@ -2313,8 +2319,8 @@ pub fn count_newlines(data: [u8]) -> u64 {
     let count: u64 = 0
     let i: u64 = 0
     while i + 32 <= data.len() {
-        let chunk = std.simd.u8x32.load_slice(data[i..i + 32])
-        let mask = chunk.eq(target).bitmask().to_u64()
+        let chunk = std.simd.u8x32.load_slice(data, i)
+        let mask = std.simd.boolx32.bitmask(chunk == target).to_u64()
         count += mask.count_ones().to_u64()
         i += 32
     }
@@ -2330,8 +2336,8 @@ pub fn scale_f32(mut xs: [f32], gain: f32) {
     let vgain = std.simd.f32x4.splat(gain)
     let i: u64 = 0
     while i + 4 <= xs.len() {
-        let v = std.simd.f32x4.load_slice(xs[i..i + 4])
-        std.simd.f32x4.store_slice(mut xs[i..i + 4], v * vgain)
+        let v = std.simd.f32x4.load_slice(xs, i)
+        std.simd.f32x4.store_slice(v * vgain, mut xs, i)
         i += 4
     }
     while i < xs.len() {
@@ -2453,8 +2459,8 @@ pub fn count_spaces(data: [u8]) -> u64 {
     let count: u64 = 0
     let i: u64 = 0
     while i + 32 <= data.len() {
-        let chunk = std.simd.u8x32.load_slice(data[i..i + 32])
-        count += chunk.eq(sp).bitmask().to_u64().count_ones().to_u64()
+        let chunk = std.simd.u8x32.load_slice(data, i)
+        count += std.simd.boolx32.bitmask(chunk == sp).to_u64().popcount()
         i += 32
     }
     while i < data.len() {
@@ -2657,7 +2663,7 @@ test "capstone core runs pure, shell swaps MemFs" {
     let list = TaskList {}
     provide { std.sys.MemFs } {
         provide { TaskStore.File("count.txt") } {
-            let id = commit_new_task(mut list, "ship blood 0.0.19")?
+            let id = commit_new_task(mut list, "ship blood 0.0.24")?
             assert id == 1
             assert toggle_task(mut list, id)
             assert list.items[0].status is .Done
@@ -2785,7 +2791,7 @@ pub layer TaskStore.File(path: str): TaskStore needs { std.sys.Fs } fails { std.
     fn save_done(n: u64) -> () fails { std.sys.IoError } {
         let buf = std.bytes.Bytes.new()
         buf.push_u64(n)
-        std.sys.Fs.write(path, buf.into_vec())
+        std.sys.Fs.write(path, buf.into_vec())?
     }
 }
 

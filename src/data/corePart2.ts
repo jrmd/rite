@@ -367,8 +367,8 @@ pub fn record(mut log: Vec<str>, move entry: str) {
 }
 
 pub fn append_copy_of_first(mut log: Vec<str>, note: str) {
-    let first: str = log[0].to_owned()
-    record(mut log, note.to_owned())
+    let first: str = log[0].clone()
+    record(mut log, note.clone())
     log.push(move first)
 }
 
@@ -381,8 +381,8 @@ test "appends note and first entry" {
 }`,
       cliCommand: 'blood test -k "appends note"',
       verifyHints: [
-        'Use `log[0].to_owned()` so the view into `log` ends before `record` mutates `log`.',
-        'Pass `mut log` and `note.to_owned()` to `record(...)`.',
+        'Use `log[0].clone()` so the borrow of `log` ends before `record` mutates `log`.',
+        'Pass `mut log` and `note.clone()` to `record(...)`.',
       ],
     },
   },
@@ -1376,13 +1376,13 @@ test "layers and MemFs run deterministically" {
 
 pub service ClockedLog {
     fn tag() -> str
-    fn read_note(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }
+    fn read_note(path: str) -> str fails { std.sys.IoError, std.Malformed }
 }
 
-pub layer ClockedLog.Live: ClockedLog {
+pub layer ClockedLog.Live: ClockedLog needs { std.sys.Fs } {
     fn tag() -> str { "live" }
-    fn read_note(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-        std.sys.Fs.read_text(path)
+    fn read_note(path: str) -> str fails { std.sys.IoError, std.Malformed } {
+        std.sys.Fs.read_text(path)?
     }
 }
 
@@ -1401,13 +1401,13 @@ test "swaps cleanly" {
 
 pub service ClockedLog default ClockedLog.Live {
     fn tag() -> str
-    fn read_note(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }
+    fn read_note(path: str) -> str fails { std.sys.IoError, std.Malformed }
 }
 
-pub layer ClockedLog.Live: ClockedLog {
+pub layer ClockedLog.Live: ClockedLog needs { std.sys.Fs } {
     fn tag() -> str { "live" }
-    fn read_note(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-        std.sys.Fs.read_text(path)
+    fn read_note(path: str) -> str fails { std.sys.IoError, std.Malformed } {
+        std.sys.Fs.read_text(path)?
     }
 }
 
@@ -1725,7 +1725,7 @@ test "generic linear wrap and show" {
     if move opt is .Some(t) {
         assert Token.drop_id(move t) == 7
     }
-    assert format_any(42) == "42"
+    assert format_any(42u64) == "42"
 }`,
       solutionCode: `namespace challenge.generics
 
@@ -1746,7 +1746,7 @@ test "generic linear wrap and show" {
     if move opt is .Some(t) {
         assert Token.drop_id(move t) == 7
     }
-    assert format_any(42) == "42"
+    assert format_any(42u64) == "42"
 }`,
       cliCommand: 'blood test -k "generic linear wrap"',
       verifyHints: [
@@ -2190,8 +2190,8 @@ test "deterministic task and channel" {
 
 pub fn pick_first() -> u64 needs { std.tasks.Tasks } {
     scope {
-        let t = fork { race_ok { 42, 99 } }
-        Task.join_ok(move t)
+        let t = fork { race_ok { 42u64, 99u64 } }
+        std.tasks.Task.join_ok(move t)
     }
 }
 
@@ -2208,7 +2208,7 @@ test "deterministic task and channel" {
 }`,
       cliCommand: 'blood test --engine vm -k "deterministic task"',
       verifyHints: [
-        'Consume `t` with `Task.join_ok(move t)` inside `scope`.',
+        'Consume `t` with `std.tasks.Task.join_ok(move t)` inside `scope`.',
         'Add `std.sync.Channel.close(ch)` and `std.sync.Channel.release(move ch)` at the end of the test.',
       ],
     },

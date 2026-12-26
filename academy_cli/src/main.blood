@@ -1,6 +1,6 @@
 namespace academy
 
-// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.19!
+// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.24!
 
 priv fn print_out(s: str) needs { std.sys.Stdio } {
     let _ = try std.sys.Stdio.write_out(s)
@@ -391,8 +391,10 @@ priv fn cmd_help() needs { std.sys.Env, std.sys.Stdio } {
     let d7 = muted(color, "List rituals by track")
     let c8 = bone(color, "rite open [--port N] ")
     let d8 = muted(color, "Launch local website + live SSE sync")
-    let c9 = bone(color, "rite token           ")
-    let d9 = muted(color, "Print browser pairing URL")
+    let c9 = bone(color, "rite update [--check]")
+    let d9 = muted(color, "Update rite CLI, curriculum & web app")
+    let c10 = bone(color, "rite token           ")
+    let d10 = muted(color, "Print browser pairing URL")
     println("  $c1  $d1")
     println("  $c2  $d2")
     println("  $c3  $d3")
@@ -402,6 +404,7 @@ priv fn cmd_help() needs { std.sys.Env, std.sys.Stdio } {
     println("  $c7  $d7")
     println("  $c8  $d8")
     println("  $c9  $d9")
+    println("  $c10  $d10")
     println("")
 }
 
@@ -568,7 +571,7 @@ priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
     let meta_txt = "(${ch.track} · +${ch.xp} XP)"
     let meta_s = muted(color, meta_txt)
     let edit_path = std.path.join(std.path.join(lesson_dir, "src"), ch.moduleFile)
-    let next_cmd = if ws_rel == "." { "rite check".clone() } else { "cd $ws_display && rite check" }
+    let next_cmd = if ws_rel == "." { "rite check" } else { "cd $ws_display && rite check" }
     println("")
     println("  $brand  $ready_lbl  $ws_s")
     println("  $num_s $title_s  $meta_s")
@@ -795,6 +798,155 @@ priv fn cmd_check(cfg: Config, explicit_id: str, port: u16) -> u8
     }
 }
 
+priv fn cmd_update(cfg: Config, check_only: bool, ref_override: str) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+{
+    let color = use_color()
+    let brand = bold_crimson(color, "RITE")
+    let ref_name = if ref_override.len() > 0 {
+        ref_override.clone()
+    } else {
+        env_non_empty("RITE_REF") ?? "main"
+    }
+    let cur = load_manifest(cfg)
+    let bver = blood_version()
+
+    println("")
+    if check_only {
+        let hdr = bone(color, "Checking for curriculum updates ($ref_name)...")
+        println("  $brand  $hdr")
+        let manifest_url = "https://raw.githubusercontent.com/jrmd/rite/$ref_name/challenges/manifest.json"
+        let fetch_cmd = std.sys.Command {
+            program: "curl",
+            args: ["-fsSL", manifest_url.clone()],
+            cwd: "",
+            stdout: .Capture,
+            stderr: .Capture,
+            timeout_ns: 30_000_000_000,
+        }
+        let out = try { std.sys.run_bytes(fetch_cmd, 2_097_152)? } catch {
+            _ => {
+                let fail_tag = bold_crimson(color, "FAIL")
+                println("  $fail_tag  could not run curl to check $manifest_url")
+                println("")
+                return 1
+            }
+        }
+        let code = exit_code_of(out.status)
+        if out.timed_out || code != 0 {
+            let fail_tag = bold_crimson(color, "FAIL")
+            let err_txt = strip_ansi(out.stderr).trim()
+            println("  $fail_tag  failed to fetch remote manifest (exit $code)")
+            if err_txt.len() > 0 { println("  $err_txt") }
+            println("")
+            return 1
+        }
+        let raw = out.stdout.to_str() ?? ""
+        let remote = try { std.json.decode<Manifest>(raw)? } catch {
+            _ => {
+                let fail_tag = bold_crimson(color, "FAIL")
+                println("  $fail_tag  could not parse remote manifest JSON")
+                println("")
+                return 1
+            }
+        }
+        let cur_info = "blood ${cur.bloodVersion} (${cur.challenges.len()} rituals)"
+        let rem_info = "blood ${remote.bloodVersion} (${remote.challenges.len()} rituals)"
+        print_kv(color, "Installed ", cur_info)
+        print_kv(color, "Latest    ", rem_info)
+        print_kv(color, "Compiler  ", bver)
+        if cur.bloodVersion != remote.bloodVersion || cur.generatedAt != remote.generatedAt || cur.challenges.len() != remote.challenges.len() {
+            let up_msg = bold_crimson(color, "Update available!")
+            let run_cmd = bone(color, "rite update")
+            println("")
+            println("  $up_msg  Run: $run_cmd")
+        } else {
+            let ok_msg = bone(color, "Already up to date.")
+            println("")
+            println("  $ok_msg")
+        }
+        println("")
+        return 0
+    }
+
+    let hdr = bone(color, "Updating rite CLI, curriculum & web bundle ($ref_name)...")
+    println("  $brand  $hdr")
+    let install_url = "https://raw.githubusercontent.com/jrmd/rite/$ref_name/marketing/install.sh"
+    let r: Vec<u8> = try { std.sys.Random.bytes(6)? } catch { _ => b"update" }
+    let tmp_script: str = "/tmp/rite-update-"
+    tmp_script.push(hex_of_bytes(r))
+    tmp_script.push(".sh")
+    defer {
+        try { std.sys.Fs.remove(tmp_script)? } catch { _ => () }
+    }
+
+    let dl_cmd = std.sys.Command {
+        program: "curl",
+        args: ["-fsSL", install_url.clone(), "-o", tmp_script.clone()],
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 30_000_000_000,
+    }
+    let dl_out = try { std.sys.run_bytes(dl_cmd, 65_536)? } catch {
+        _ => {
+            let fail_tag = bold_crimson(color, "FAIL")
+            println("  $fail_tag  could not run curl to download installer")
+            println("")
+            return 1
+        }
+    }
+    let dl_code = exit_code_of(dl_out.status)
+    if dl_out.timed_out || dl_code != 0 {
+        let fail_tag = bold_crimson(color, "FAIL")
+        let err_txt = strip_ansi(dl_out.stderr).trim()
+        println("  $fail_tag  could not download $install_url (exit $dl_code)")
+        if err_txt.len() > 0 { println("  $err_txt") }
+        println("")
+        return 1
+    }
+
+    let run_cmd = std.sys.Command {
+        program: "sh",
+        args: ["-c", "RITE_REF=\"$1\" sh \"$2\"", "sh", ref_name.clone(), tmp_script.clone()],
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 120_000_000_000,
+    }
+    let run_out = try { std.sys.run_bytes(run_cmd, 262_144)? } catch {
+        _ => {
+            let fail_tag = bold_crimson(color, "FAIL")
+            println("  $fail_tag  could not execute installer script")
+            println("")
+            return 1
+        }
+    }
+    let run_code = exit_code_of(run_out.status)
+    let so = strip_ansi(run_out.stdout).trim()
+    let se = strip_ansi(run_out.stderr).trim()
+    if run_out.timed_out || run_code != 0 {
+        let fail_tag = bold_crimson(color, "FAIL")
+        println("  $fail_tag  update failed (exit $run_code)")
+        if so.len() > 0 { println(so) }
+        if se.len() > 0 { println(se) }
+        println("")
+        return 1
+    }
+
+    let fresh_cfg = resolve_config(cfg.repo_root)
+    let fresh = load_manifest(fresh_cfg)
+    let ok_tag = bold_crimson(color, "UPDATED")
+    let ver_info = "blood ${fresh.bloodVersion} (${fresh.challenges.len()} rituals)"
+    println("  $ok_tag  $ver_info")
+    print_kv(color, "Data dir  ", fresh_cfg.data_dir)
+    print_kv(color, "Compiler  ", bver)
+    let note = muted(color, "Your progress in state.json was preserved.")
+    println("  $note")
+    println("")
+    0
+}
+
 priv fn cmd_watch(cfg: Config, explicit_id: str, port: u16) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio }
 {
@@ -831,8 +983,10 @@ pub fn main() -> u8 {
         let verb = args[0].clone()
         let port: u16 = 4242
         let auto_open = true
+        let check_only = false
         let track_filter: str = ""
         let custom_dir: str = ""
+        let ref_override: str = ""
         let pos_arg: str = ""
 
         let i: u64 = 1
@@ -840,6 +994,8 @@ pub fn main() -> u8 {
             let a = args[i]
             if a == "--no-open" {
                 auto_open = false
+            } else if a == "--check" {
+                check_only = true
             } else if a == "--port" && i + 1 < args.len() {
                 i += 1
                 let p = std.num.parse_u64(args[i]) ?? 4242
@@ -850,6 +1006,9 @@ pub fn main() -> u8 {
             } else if a == "--dir" && i + 1 < args.len() {
                 i += 1
                 custom_dir = args[i].clone()
+            } else if a == "--ref" && i + 1 < args.len() {
+                i += 1
+                ref_override = args[i].clone()
             } else if pos_arg.len() == 0 {
                 pos_arg = a.clone()
             }
@@ -865,6 +1024,7 @@ pub fn main() -> u8 {
             "hint" => cmd_hint(cfg, pos_arg),
             "check" | "verify" | "test" => cmd_check(cfg, pos_arg, port),
             "watch" => cmd_watch(cfg, pos_arg, port),
+            "update" | "upgrade" => cmd_update(cfg, check_only, ref_override),
             "token" => {
                 let tok = try { get_or_create_token(cfg)? } catch { _ => "" }
                 println("http://127.0.0.1:$port/?token=$tok")

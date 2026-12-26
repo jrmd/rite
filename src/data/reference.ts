@@ -185,7 +185,7 @@ provide { Recorder.from_ref(mut log) } { // error: layer_captures_borrow
     code: 'old_syntax',
     category: 'syntax',
     meaning: 'The parser saw a retired Blood form such as let mut, as casts, copy struct, recur, or region.',
-    fix: 'Switch to the current 0.0.19 form named in the diagnostic (let without mut, .to_u64(), @derive(Copy), continue(...), provide { std.mem.Arena }).',
+    fix: 'Switch to the current 0.0.24 form named in the diagnostic (let without mut, .to_u64(), @derive(Copy), continue(...), provide { std.mem.Arena }).',
     example: `let mut i: u64 = 0 // error: old_syntax; write: let i: u64 = 0`,
   },
   {

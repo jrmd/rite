@@ -1432,7 +1432,7 @@ pub fn collatz_steps(start: u64) -> u64 {
     if i > n { break acc }
     recur(i + 1, acc + i)
 }`,
-        preferLabel: 'Prefer (Blood 0.0.19)',
+        preferLabel: 'Prefer (Blood 0.0.24)',
         prefer: `loop (i: u64 = 0, acc: u64 = 0) {
     if i > n { break acc }
     continue(i + 1, acc + i)

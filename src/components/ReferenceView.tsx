@@ -18,7 +18,7 @@ pub struct Vec2 {
 }
 
 // Try introducing mistakes like "let mut", "::", "as", or "Some(x)"
-// to watch the live Blood 0.0.19 pitfall linter catch them.
+// to watch the live Blood 0.0.24 pitfall linter catch them.
 pub fn sum_to(n: u64) -> u64 {
     loop (i: u64 = 0, acc: u64 = 0) {
         if i > n { break acc }
@@ -110,7 +110,7 @@ export function ReferenceView({
           Field reference
         </h1>
         <p className="mt-2 max-w-[62ch] text-[15px] text-[#a2a2a2]">
-          Offline Blood 0.0.19 syntax rules, compiler diagnostics, first-party packages, and live browser labs.
+          Offline Blood 0.0.24 syntax rules, compiler diagnostics, first-party packages, and live browser labs.
         </p>
 
         <nav className="mt-7 flex flex-wrap gap-x-6 gap-y-2 border-b border-[#262626]" aria-label="Reference sections">
@@ -269,7 +269,7 @@ export function ReferenceView({
       {tab === 'playground' && (
         <div className="space-y-4">
           <div className="space-y-1">
-            <h2 className="text-[18px] font-semibold text-[#f2f2f2]">Blood 0.0.19 pitfall linter</h2>
+            <h2 className="text-[18px] font-semibold text-[#f2f2f2]">Blood 0.0.24 pitfall linter</h2>
             <p className="max-w-[65ch] text-[14px] text-[#a2a2a2]">
               Write or paste Blood code below to catch common mistakes from Rust, TypeScript, or older Blood versions in real time. Copy clean snippets straight into a project with{' '}
               <code className="bg-[#1c1c1a] px-1.5 py-0.5 text-[0.92em] text-[#d1bc8c]">
@@ -298,7 +298,7 @@ export function ReferenceView({
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <CodeBlock code={item.rust} filename="Rust" />
-                <CodeBlock code={item.blood} filename="Blood 0.0.19" verify />
+                <CodeBlock code={item.blood} filename="Blood 0.0.24" verify />
               </div>
             </section>
           ))}

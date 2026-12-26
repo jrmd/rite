@@ -28,7 +28,7 @@ export const WASM_TRACK: Lesson[] = [
         heading: 'Always target wasm32-unknown-unknown',
         body: [
           'Blood compiles to WebAssembly via LLVM and links with `wasm-ld`. For browsers, canvas apps, and custom hosts, pass `--target wasm32-unknown-unknown` (or its short alias `wasm32`).',
-          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`): in Blood 0.0.19 it links only syscall-free code, so even printing fails. Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive.',
+          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`): in Blood 0.0.24 it links only syscall-free code, so even printing fails. Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive.',
         ],
       },
       {
@@ -73,7 +73,7 @@ blood build lib --target wasm32-unknown-unknown --emit cdylib -o lib.wasm`,
       {
         kind: 'choice',
         id: 'wasm-setup-q1',
-        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.19?',
+        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.24?',
         options: [
           '`wasm32-wasip1` disables SIMD128 instructions permanently.',
           '`wasm32-wasip1` links only code that makes zero system calls, so even printing fails.',
@@ -82,7 +82,7 @@ blood build lib --target wasm32-unknown-unknown --emit cdylib -o lib.wasm`,
         ],
         answerIndex: 1,
         explanation:
-          'In Blood 0.0.19, `wasm32-wasip1` links only syscall-free code; even printing fails to link. Use `wasm32-unknown-unknown` for browsers and custom hosts.',
+          'In Blood 0.0.24, `wasm32-wasip1` links only syscall-free code; even printing fails to link. Use `wasm32-unknown-unknown` for browsers and custom hosts.',
       },
       {
         kind: 'fix',
@@ -997,8 +997,8 @@ pub fn apply_gain(mut samples: [f32], gain: f32) {
     let vgain = std.simd.f32x4.splat(gain)
     let i: u64 = 0
     while i + 4 <= n {
-        let v = std.simd.f32x4.load_slice(samples[i..i + 4])
-        std.simd.f32x4.store_slice(mut samples[i..i + 4], v * vgain)
+        let v = std.simd.f32x4.load_slice(samples, i)
+        std.simd.f32x4.store_slice(v * vgain, mut samples, i)
         i += 4
     }
     while i < n {
@@ -1014,7 +1014,7 @@ pub fn fold_bytes(data: [u8]) -> u32 {
     let n = data.len()
     let i: u64 = 0
     while i + 32 <= n {
-        let chunk = std.simd.u8x32.load_slice(data[i..i + 32])
+        let chunk = std.simd.u8x32.load_slice(data, i)
         let zeros = std.simd.u8x32.splat(0)
         let hi_mask = chunk.gt(zeros).bitmask()
         acc = (acc ^ hi_mask) * 16777619
@@ -1091,18 +1091,18 @@ pub fn apply_tint(mut rgba: [f32], tint: [f32; 4]) {
       solutionCode: `namespace img_tint
 
 pub fn apply_tint(mut rgba: [f32], tint: [f32; 4]) {
-    let vtint = std.simd.f32x4.load_slice(tint)
+    let vtint = std.simd.f32x4.from_array(tint)
     let i: u64 = 0
     while i + 4 <= rgba.len() {
-        let px = std.simd.f32x4.load_slice(rgba[i..i + 4])
-        std.simd.f32x4.store_slice(mut rgba[i..i + 4], px * vtint)
+        let px = std.simd.f32x4.load_slice(rgba, i)
+        std.simd.f32x4.store_slice(px * vtint, mut rgba, i)
         i += 4
     }
 }`,
       cliCommand: 'blood build img_tint --target wasm32-unknown-unknown --emit cdylib -o img_tint.wasm',
       verifyHints: [
-        'Hoist `let vtint = std.simd.f32x4.load_slice(tint)` outside the `while` loop.',
-        'Pass `mut rgba[i..i + 4]` to `std.simd.f32x4.store_slice`.',
+        'Hoist `let vtint = std.simd.f32x4.from_array(tint)` outside the `while` loop.',
+        'Pass `(px * vtint, mut rgba, i)` to `std.simd.f32x4.store_slice`.',
       ],
     },
   },
@@ -1784,14 +1784,14 @@ pub fn step(
     // Pass 2: 4-wide SIMD128 Euler integration
     let i: u64 = 0
     while i + 4 <= n {
-        let v_vx = std.simd.f32x4.load_slice(vx[i..i + 4]) * vdamp
-        let v_vy = (std.simd.f32x4.load_slice(vy[i..i + 4]) + vgrav) * vdamp
-        let v_px = std.simd.f32x4.load_slice(px[i..i + 4]) + v_vx * vdt
-        let v_py = std.simd.f32x4.load_slice(py[i..i + 4]) + v_vy * vdt
-        std.simd.f32x4.store_slice(mut vx[i..i + 4], v_vx)
-        std.simd.f32x4.store_slice(mut vy[i..i + 4], v_vy)
-        std.simd.f32x4.store_slice(mut px[i..i + 4], v_px)
-        std.simd.f32x4.store_slice(mut py[i..i + 4], v_py)
+        let v_vx = std.simd.f32x4.load_slice(vx, i) * vdamp
+        let v_vy = (std.simd.f32x4.load_slice(vy, i) + vgrav) * vdamp
+        let v_px = std.simd.f32x4.load_slice(px, i) + v_vx * vdt
+        let v_py = std.simd.f32x4.load_slice(py, i) + v_vy * vdt
+        std.simd.f32x4.store_slice(v_vx, mut vx, i)
+        std.simd.f32x4.store_slice(v_vy, mut vy, i)
+        std.simd.f32x4.store_slice(v_px, mut px, i)
+        std.simd.f32x4.store_slice(v_py, mut py, i)
         i += 4
     }
 
@@ -1933,10 +1933,10 @@ pub fn step_gravity(mut py: [f32], mut vy: [f32], dt: f32) -> u32 {
     let vg = std.simd.f32x4.splat(0.42 * dt)
     let i: u64 = 0
     while i + 4 <= n {
-        let v_vy = std.simd.f32x4.load_slice(vy[i..i + 4]) + vg
-        let v_py = std.simd.f32x4.load_slice(py[i..i + 4]) + v_vy * vdt
-        std.simd.f32x4.store_slice(mut vy[i..i + 4], v_vy)
-        std.simd.f32x4.store_slice(mut py[i..i + 4], v_py)
+        let v_vy = std.simd.f32x4.load_slice(vy, i) + vg
+        let v_py = std.simd.f32x4.load_slice(py, i) + v_vy * vdt
+        std.simd.f32x4.store_slice(v_vy, mut vy, i)
+        std.simd.f32x4.store_slice(v_py, mut py, i)
         i += 4
     }
     while i < n {
@@ -2119,8 +2119,8 @@ pub fn reset_velocities(mut vx: [f32], mut vy: [f32]) -> u32 {
     let zero = std.simd.f32x4.splat(0.0)
     let i: u64 = 0
     while i + 4 <= n {
-        std.simd.f32x4.store_slice(mut vx[i..i + 4], zero)
-        std.simd.f32x4.store_slice(mut vy[i..i + 4], zero)
+        std.simd.f32x4.store_slice(zero, mut vx, i)
+        std.simd.f32x4.store_slice(zero, mut vy, i)
         i += 4
     }
     while i < n {
