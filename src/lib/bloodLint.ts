@@ -1,4 +1,4 @@
-// Client-side Blood 0.0.24 pitfall & idiom linter (mirrors real compiler rules)
+// Client-side Blood 0.0.25 pitfall & idiom linter (mirrors real compiler rules)
 
 export interface LintIssue {
   line: number

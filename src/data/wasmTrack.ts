@@ -28,7 +28,7 @@ export const WASM_TRACK: Lesson[] = [
         heading: 'Always target wasm32-unknown-unknown',
         body: [
           'Blood compiles to WebAssembly via LLVM and links with `wasm-ld`. For browsers, canvas apps, and custom hosts, pass `--target wasm32-unknown-unknown` (or its short alias `wasm32`).',
-          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`): in Blood 0.0.24 it links only syscall-free code, so even printing fails. Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive.',
+          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`): in Blood 0.0.25 it links only syscall-free code, so even printing fails. Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive.',
         ],
       },
       {
@@ -73,7 +73,7 @@ blood build lib --target wasm32-unknown-unknown --emit cdylib -o lib.wasm`,
       {
         kind: 'choice',
         id: 'wasm-setup-q1',
-        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.24?',
+        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.25?',
         options: [
           '`wasm32-wasip1` disables SIMD128 instructions permanently.',
           '`wasm32-wasip1` links only code that makes zero system calls, so even printing fails.',
@@ -82,7 +82,7 @@ blood build lib --target wasm32-unknown-unknown --emit cdylib -o lib.wasm`,
         ],
         answerIndex: 1,
         explanation:
-          'In Blood 0.0.24, `wasm32-wasip1` links only syscall-free code; even printing fails to link. Use `wasm32-unknown-unknown` for browsers and custom hosts.',
+          'In Blood 0.0.25, `wasm32-wasip1` links only syscall-free code; even printing fails to link. Use `wasm32-unknown-unknown` for browsers and custom hosts.',
       },
       {
         kind: 'fix',

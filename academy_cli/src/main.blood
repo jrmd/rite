@@ -1,6 +1,6 @@
 namespace academy
 
-// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.24!
+// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.25!
 
 priv fn print_out(s: str) needs { std.sys.Stdio } {
     let _ = try std.sys.Stdio.write_out(s)

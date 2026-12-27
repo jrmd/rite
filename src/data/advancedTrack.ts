@@ -639,7 +639,7 @@ test "stateless Limit layers swap cleanly" {
 }`,
         caption: 'No trailing `;` on service op signatures, and `-> ReturnType` always comes before `needs`/`fails`.',
         highlights: [
-          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.24.' },
+          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.25.' },
           { line: 11, note: 'Single-service layers use `Service.Impl` naming so `provide { Limit.Small }` reads cleanly bare.' },
           { line: 23, note: 'Stateful layers may declare `needs`, `fails`, and `view`/`move` constructor params (never `mut`).' },
           { line: 26, note: 'A layer `defer` is one direct non-generic call with no nested call arguments; it runs LIFO on `provide` exit.' },
@@ -1210,7 +1210,7 @@ test "frame round-trip borrows directly from the buffer" {
       },
       {
         kind: 'table',
-        title: 'Wire encoding helpers in Blood 0.0.24',
+        title: 'Wire encoding helpers in Blood 0.0.25',
         headers: ['Tool', 'Behavior', 'Allocation Cost'],
         rows: [
           ['`std.bytes.Reader`', '`u8()`, `u{16,32,64}_{le,be}()`, `take(n)`, `skip(n)`, `pos()`, `remaining()`', 'Zero-alloc, `Copy`, borrows `[u8]`'],
@@ -2663,7 +2663,7 @@ test "capstone core runs pure, shell swaps MemFs" {
     let list = TaskList {}
     provide { std.sys.MemFs } {
         provide { TaskStore.File("count.txt") } {
-            let id = commit_new_task(mut list, "ship blood 0.0.24")?
+            let id = commit_new_task(mut list, "ship blood 0.0.25")?
             assert id == 1
             assert toggle_task(mut list, id)
             assert list.items[0].status is .Done

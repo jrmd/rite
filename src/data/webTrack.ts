@@ -142,7 +142,7 @@ export const WEB_TRACK: Lesson[] = [
       {
         kind: 'choice',
         id: 'web-http-caps-q2',
-        prompt: 'Which statement accurately describes `pkg/tls`, `pkg/tls.io`, and `pkg/http.tls` in Blood 0.0.24?',
+        prompt: 'Which statement accurately describes `pkg/tls`, `pkg/tls.io`, and `pkg/http.tls` in Blood 0.0.25?',
         options: [
           'They are FIPS-certified and recommended for terminating public internet traffic directly.',
           'They are early pre-alpha and unaudited, so production deployments should terminate TLS at a proxy or edge.',
@@ -342,7 +342,7 @@ pub fn route(req: Request) -> Response needs { std.sys.Clock } fails { ApiError 
       {
         kind: 'fix',
         id: 'web-http-server-q2',
-        prompt: 'Fix this route handler signature and guard so it compiles cleanly under Blood 0.0.24 rules.',
+        prompt: 'Fix this route handler signature and guard so it compiles cleanly under Blood 0.0.25 rules.',
         brokenCode: `pub fn health(req: Request) needs { std.sys.Clock } -> Response {
     match req.method {
         Method.Get if std.sys.Clock.now() > 0 => Response.text(200, "ok")
@@ -567,7 +567,7 @@ let child = doc.get_view("payload")`,
       {
         kind: 'fix',
         id: 'web-json-cursor-q2',
-        prompt: 'Fix this JSON DTO and decoder so it compiles under Blood 0.0.24 (no `std.Clone` derive, proper `->` before `fails`).',
+        prompt: 'Fix this JSON DTO and decoder so it compiles under Blood 0.0.25 (no `std.Clone` derive, proper `->` before `fails`).',
         brokenCode: `@derive(std.Json, std.Clone)
 pub struct EchoReq {
     @std.Json(rename: "reqId")
@@ -773,7 +773,7 @@ headers.insert(raw_key, raw_val) // keyed SipHash-1-3`,
       {
         kind: 'fix',
         id: 'web-json-sec-q2',
-        prompt: 'Fix this untrusted header table so it is HashDoS-safe and uses valid Blood 0.0.24 syntax (no `let mut`).',
+        prompt: 'Fix this untrusted header table so it is HashDoS-safe and uses valid Blood 0.0.25 syntax (no `let mut`).',
         brokenCode: `pub fn index_headers(pairs: [(str, str)]) -> std.Map<str, str> {
     let mut out: std.Map<str, str> = std.Map.new()
     for p in pairs {
@@ -2013,7 +2013,7 @@ test "sse frame always ends with blank line" {
         kind: 'prose',
         heading: 'The honest architecture for Blood on Cloudflare Workers',
         body: [
-          'Cloudflare Workers run inside V8 isolates, not Linux containers with raw TCP sockets. Do not run `pkg/http`\'s socket listener inside a Worker, and do not target `wasm32-wasip1` (in Blood 0.0.24, `wasm32-wasip1` links only zero-syscall code anyway).',
+          'Cloudflare Workers run inside V8 isolates, not Linux containers with raw TCP sockets. Do not run `pkg/http`\'s socket listener inside a Worker, and do not target `wasm32-wasip1` (in Blood 0.0.25, `wasm32-wasip1` links only zero-syscall code anyway).',
           'Instead, pair a thin JavaScript ES Module Worker with a pure Blood `.wasm` library compiled with `--target wasm32-unknown-unknown --emit cdylib`. Cloudflare handles public TLS, HTTP/3, KV, and D1; Blood handles zero-GC validation, JSON decoding, rendering, or SQLite reads via `bsqlite.cabi`.',
         ],
       },
@@ -2072,7 +2072,7 @@ pub fn handle_route(path: [u8], mut out_buf: [u8]) -> u32 {
     if path.eq(b"/api/health") {
         copy_bytes(b"{\\"ok\\":true,\\"runtime\\":\\"blood-wasm\\"}", mut out_buf)
     } else if path.eq(b"/api/version") {
-        copy_bytes(b"{\\"blood\\":\\"0.0.24\\",\\"gc\\":false}", mut out_buf)
+        copy_bytes(b"{\\"blood\\":\\"0.0.25\\",\\"gc\\":false}", mut out_buf)
     } else {
         copy_bytes(b"{\\"error\\":\\"not_found\\"}", mut out_buf)
     }
@@ -2145,7 +2145,7 @@ pub fn ping_len(path: [u8]) -> u32 {
     }
 }`,
         explanation:
-          'In Blood 0.0.24, `[u8]` slices compare with `.eq(...)` and numeric conversions use `.to_u32()` instead of `as`.',
+          'In Blood 0.0.25, `[u8]` slices compare with `.eq(...)` and numeric conversions use `.to_u32()` instead of `as`.',
         mustInclude: ['path.eq(b"/ping")', '.to_u32()'],
         mustExclude: ['path == b"/ping"', ' as u32'],
       },

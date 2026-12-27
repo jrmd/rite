@@ -36,7 +36,7 @@ export const GAME_TRACK: Lesson[] = [
       },
       {
         kind: 'code',
-        title: 'Pure State, Input, and step() in Blood 0.0.24',
+        title: 'Pure State, Input, and step() in Blood 0.0.25',
         filename: 'state_input.blood',
         verify: true,
         caption: 'All per-frame math stays pure and deterministic. Callers repeat `mut` when passing `State` for in-place updates.',
@@ -104,7 +104,7 @@ pub fn step(mut s: State, input: Input, dt: f32) {
       {
         kind: 'fix',
         id: 'game-state-q2',
-        prompt: 'Fix the legacy struct and local binding syntax for Blood 0.0.24.',
+        prompt: 'Fix the legacy struct and local binding syntax for Blood 0.0.25.',
         brokenCode: `copy struct Player {
     x: f32 = 0.0
     vx: f32 = 0.0
@@ -125,7 +125,7 @@ pub fn nudge(mut p: Player, dx: f32) {
     p.x = next_x
 }`,
         explanation:
-          'Blood 0.0.24 uses `@derive(Copy)` instead of `copy struct`, and `let` bindings are already mutable without `let mut`.',
+          'Blood 0.0.25 uses `@derive(Copy)` instead of `copy struct`, and `let` bindings are already mutable without `let mut`.',
         mustInclude: ['@derive(Copy)', 'let next_x'],
         mustExclude: ['copy struct', 'let mut'],
       },
@@ -343,7 +343,7 @@ pub fn good_step(mut s: State, input: Input, raw_dt: f32) -> f32 {
       {
         kind: 'fix',
         id: 'game-loop-q2',
-        prompt: 'Fix this Blood 0.0.24 accumulator loop so it compiles cleanly without legacy syntax.',
+        prompt: 'Fix this Blood 0.0.25 accumulator loop so it compiles cleanly without legacy syntax.',
         brokenCode: `pub fn drain(accum: f32, dt: f32) -> f32 {
     let mut rem: f32 = accum
     loop (a: f32 = rem) {
@@ -360,7 +360,7 @@ pub fn good_step(mut s: State, input: Input, raw_dt: f32) -> f32 {
     }
 }`,
         explanation:
-          'In Blood 0.0.24, `let` is mutable by default (never `let mut`) and stateful loops advance with `continue(...)`, not `recur(...)`.',
+          'In Blood 0.0.25, `let` is mutable by default (never `let mut`) and stateful loops advance with `continue(...)`, not `recur(...)`.',
         mustInclude: ['let rem: f32 = accum', 'continue(a - dt)'],
         mustExclude: ['let mut', 'recur('],
       },
@@ -522,7 +522,7 @@ pub fn integrate(mut pool: Bullet.SoA, dt: f32) {
       {
         kind: 'fix',
         id: 'game-soa-q2',
-        prompt: 'Remove the disallowed trait from `@derive(...)` for Blood 0.0.24.',
+        prompt: 'Remove the disallowed trait from `@derive(...)` for Blood 0.0.25.',
         brokenCode: `@derive(Copy, Clone, std.SoA)
 pub struct Spark {
     x: f32
@@ -946,7 +946,7 @@ pub fn hit(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32, n: u32) -> bool
       {
         kind: 'fix',
         id: 'game-coll-q2',
-        prompt: 'Replace the invalid `as` cast with Blood 0.0.24 explicit numeric conversion.',
+        prompt: 'Replace the invalid `as` cast with Blood 0.0.25 explicit numeric conversion.',
         brokenCode: `pub fn expanded_radius(base: f32, level: u32) -> f32 {
     base + (level as f32) * 2.5
 }`,
@@ -1109,7 +1109,7 @@ pub fn rng_range_u32(mut seed: u32, hi: u32) -> u32 {
       {
         kind: 'fix',
         id: 'game-prng-q2',
-        prompt: 'Fix the PRNG helper so it wraps intentionally and uses Blood 0.0.24 conversions.',
+        prompt: 'Fix the PRNG helper so it wraps intentionally and uses Blood 0.0.25 conversions.',
         brokenCode: `pub fn unit_draw(mut seed: u32) -> f32 {
     let x = seed ^ (seed << 13)
     seed = x
@@ -1292,7 +1292,7 @@ pub fn punch(mut cam: CameraSpring, dir_x: f32, dir_y: f32) {
       {
         kind: 'fix',
         id: 'game-cam-q2',
-        prompt: 'Fix the Blood 0.0.24 syntax in this camera recoil helper.',
+        prompt: 'Fix the Blood 0.0.25 syntax in this camera recoil helper.',
         brokenCode: `copy struct Recoil {
     kick: f32 = 0.0
 }
@@ -1311,7 +1311,7 @@ pub fn decay_recoil(mut r: Recoil, dt: f32) {
     r.kick = if next > 0.0 { next } else { 0.0 }
 }`,
         explanation:
-          'Blood 0.0.24 uses `@derive(Copy)` and plain `let` (mutable by default).',
+          'Blood 0.0.25 uses `@derive(Copy)` and plain `let` (mutable by default).',
         mustInclude: ['@derive(Copy)', 'let next'],
         mustExclude: ['copy struct', 'let mut'],
       },
@@ -1703,7 +1703,7 @@ test "clamp_vel never emits NaN or exceeds max_speed" {
     }
 }`,
         explanation:
-          'Blood 0.0.24 uses brace closures `{ mut t => ... }` and requires leading-dot `.Some(bonus)` in expression position.',
+          'Blood 0.0.25 uses brace closures `{ mut t => ... }` and requires leading-dot `.Some(bonus)` in expression position.',
         mustInclude: ['{ mut t =>', '.Some(bonus)'],
         mustExclude: ['|mut t|'],
       },
@@ -1784,7 +1784,7 @@ test "normalize_dir is never NaN and has unit-or-zero length" {
         verify: true,
         caption: '`verify.Model<GameState, Action>` proves every reachable state keeps player X in bounds, score monotonic, and waves unable to stall.',
         highlights: [
-          { line: 23, note: 'Qualify the trait as `verify.Model<GameState, Action>` in Blood 0.0.24.' },
+          { line: 23, note: 'Qualify the trait as `verify.Model<GameState, Action>` in Blood 0.0.25.' },
           { line: 26, note: '`actions` lists every legal move from the current state.' },
           { line: 31, note: 'Returning `.None` from `step` disables an illegal transition.' },
           { line: 61, note: '`check` encodes the invariants verified on every explored state.' },
@@ -1915,7 +1915,7 @@ test "wave state machine cannot soft-lock or leave arena" {
     }
 }`,
         explanation:
-          'In Blood 0.0.24, the model trait is qualified as `verify.Model<S, A>`, and `Option` variants require a leading dot (`.None`, `.Some(...)`).',
+          'In Blood 0.0.25, the model trait is qualified as `verify.Model<S, A>`, and `Option` variants require a leading dot (`.None`, `.Some(...)`).',
         mustInclude: ['impl verify.Model<PState, PAction>', 'return .None'],
         mustExclude: ['impl Model<', 'return None'],
       },
@@ -2394,7 +2394,7 @@ test "plot_dot clips out-of-bounds coordinates" {
     order: 13,
     title: 'Crimson Drift Part 1: SoA Pools, Msg/on & Wave Loop',
     summary:
-      'Assemble the complete Blood 0.0.24 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.',
+      'Assemble the complete Blood 0.0.25 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.',
     durationMin: 8,
     xp: 140,
     concepts: ['Crimson Drift', 'Bullet.SoA', 'Msg / on loop', 'Wave escalation', 'Zero-alloc test'],
@@ -2403,7 +2403,7 @@ test "plot_dot clips out-of-bounds coordinates" {
         kind: 'prose',
         heading: 'Every system from the track, working in harmony',
         body: [
-          'Crimson Drift is a top-down survival arena shooter built around Blood 0.0.24 idioms. Projectiles, enemies, and shockwaves live in pre-sized `SoA` columns, while every input and restart routes through `Msg` + `on(mut s, msg)`.',
+          'Crimson Drift is a top-down survival arena shooter built around Blood 0.0.25 idioms. Projectiles, enemies, and shockwaves live in pre-sized `SoA` columns, while every input and restart routes through `Msg` + `on(mut s, msg)`.',
           'Wave spawns draw from an `@overflow(wrap)` Xorshift32 seed, dashes grant brief invulnerability frames (`invuln`), and a private `@budget(max_heap_allocs: 0)` wrapper proves combat ticks allocate zero bytes.',
         ],
       },
@@ -2644,7 +2644,7 @@ test "crimson drift combat tick allocates zero bytes" {
       {
         kind: 'fix',
         id: 'game-core-q2',
-        prompt: 'Fix the `Restart` dispatch and `invuln` decay line for Blood 0.0.24.',
+        prompt: 'Fix the `Restart` dispatch and `invuln` decay line for Blood 0.0.25.',
         brokenCode: `pub fn reset_and_decay(mut s: State, dt: f32) {
     let mut next_inv = if s.invuln > dt { s.invuln - dt } else { 0.0 }
     s.invuln = next_inv

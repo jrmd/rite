@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-26T19:36:53.770Z",
+  "generatedAt": "2026-12-27T18:40:23.123Z",
   "version": "0.1.0",
-  "bloodVersion": "0.0.24",
+  "bloodVersion": "0.0.25",
   "totalLessons": 90,
   "challenges": [
     {
@@ -1328,7 +1328,7 @@
       "moduleTitle": "Shipping & Playable Capstone",
       "order": 13,
       "title": "Crimson Drift Part 1: SoA Pools, Msg/on & Wave Loop",
-      "summary": "Assemble the complete Blood 0.0.24 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
+      "summary": "Assemble the complete Blood 0.0.25 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
       "xp": 140,
       "quizCount": 2,
       "challengeTitle": "Prune defeated enemies in O(1) and return kill count",

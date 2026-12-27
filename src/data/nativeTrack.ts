@@ -104,7 +104,7 @@ pub fn main() -> u8 {
       {
         kind: 'fix',
         id: 'native-manifest-window-q2',
-        prompt: 'Fix this `main` function so it uses valid Blood 0.0.24 dot paths and provides the required window host service.',
+        prompt: 'Fix this `main` function so it uses valid Blood 0.0.25 dot paths and provides the required window host service.',
         brokenCode: `pub fn main() -> u8 {
     ui::app::run("Prefs", 320.0, 200.0, Prefs {}, draw, on)
 }`,
@@ -881,7 +881,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
       {
         kind: 'fix',
         id: 'native-cmds-inputs-q2',
-        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.24 brace closure.',
+        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.25 brace closure.',
         brokenCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, |txt| Msg.SetName { value: txt })`,
         hint: 'Write `{ txt => ... }` instead of `|txt| ...`.',
         solutionCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, { txt => Msg.SetName { value: txt } })`,

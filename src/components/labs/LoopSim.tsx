@@ -228,7 +228,7 @@ export function LoopSim() {
         {/* Code + current register state */}
         <div className="border-b border-[#262626] bg-[#0a0a0a] p-4 lg:col-span-6 lg:border-b-0 lg:border-r">
           <div className="mb-2 text-[10px] uppercase tracking-[0.14em] text-[#757575]">
-            Source (Blood 0.0.24)
+            Source (Blood 0.0.25)
           </div>
           <div className="font-mono text-[12px] leading-[1.7]">
             {codeLines.map((line, i) => {
