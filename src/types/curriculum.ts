@@ -1,5 +1,11 @@
 export type TrackId = 'core' | 'advanced' | 'wasm' | 'game' | 'native' | 'web'
 
+export const TRACK_IDS: readonly TrackId[] = ['core', 'advanced', 'wasm', 'game', 'native', 'web']
+
+export function isTrackId(value: unknown): value is TrackId {
+  return typeof value === 'string' && (TRACK_IDS as readonly string[]).includes(value)
+}
+
 export type LabId =
   | 'ownership-sim'
   | 'effects-sim'

@@ -6,14 +6,15 @@ import {
   Bookmark,
   Check,
   Clock,
+  Compass,
   Menu,
   X,
 } from 'lucide-react'
 import type { LabId, Lesson, TrackId } from '../types/curriculum'
 import {
   TRACKS,
-  getAdjacentLessons,
   getLessonsForTrack,
+  getTrackAdjacentLessons,
   getTrackMeta,
   getTrackStats,
 } from '../data'
@@ -24,6 +25,7 @@ import { QuizCard } from './QuizCard'
 import { ChallengePanel } from './ChallengePanel'
 import { LabStage } from './LabStage'
 import { ModuleCompleteModal } from './ModuleCompleteModal'
+import { PathEnrollModal } from './PathEnrollPicker'
 import { ClickSpark, DecryptedText, Magnet } from './reactbits'
 import { playComplete, playTick } from '../lib/sfx'
 
@@ -35,6 +37,7 @@ interface LessonViewProps {
   onOpenHostModal?: () => void
   onSelectLesson: (lessonId: string) => void
   onAdvanceLesson: (lessonId: string) => void
+  onEnroll: (trackId: TrackId, lessonId?: string) => void
   onCompleteLesson: (lesson: Lesson) => void
   onToggleComplete: (lesson: Lesson) => void
   onPassQuiz: (quizId: string) => void
@@ -56,6 +59,7 @@ export function LessonView({
   onOpenHostModal,
   onSelectLesson,
   onAdvanceLesson,
+  onEnroll,
   onCompleteLesson,
   onToggleComplete,
   onPassQuiz,
@@ -66,10 +70,11 @@ export function LessonView({
 }: LessonViewProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [completeModalOpen, setCompleteModalOpen] = useState(false)
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false)
   const [expandedTrack, setExpandedTrack] = useState<TrackId>(lesson.track)
   const lastSignalSeqRef = useRef<number | null>(null)
   const trackMeta = getTrackMeta(lesson.track)
-  const { prev, next } = getAdjacentLessons(lesson.id)
+  const { prev, next } = getTrackAdjacentLessons(lesson.id)
 
   const isCompleted = progress.completedLessons.includes(lesson.id)
   const isBookmarked = progress.bookmarks.includes(lesson.id)
@@ -79,6 +84,7 @@ export function LessonView({
     setExpandedTrack(lesson.track)
     setSidebarOpen(false)
     setCompleteModalOpen(false)
+    setEnrollModalOpen(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [lesson.id, lesson.track])
 
@@ -96,7 +102,7 @@ export function LessonView({
   // Keyboard navigation between lessons ([ and ] or Alt+Arrow)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (completeModalOpen) return
+      if (completeModalOpen || enrollModalOpen) return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -114,7 +120,7 @@ export function LessonView({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [prev, next, onSelectLesson, onAdvanceLesson, completeModalOpen])
+  }, [prev, next, onSelectLesson, onAdvanceLesson, completeModalOpen, enrollModalOpen])
 
   const quizPassedCount = useMemo(
     () => lesson.quiz.filter((q) => progress.passedQuizzes.includes(q.id)).length,
@@ -180,11 +186,18 @@ export function LessonView({
               className="flex w-full items-baseline justify-between gap-2 text-left"
             >
               <span
-                className={`text-[14px] font-semibold transition-colors ${
+                className={`flex items-center gap-1.5 text-[14px] font-semibold transition-colors ${
                   isOpen ? 'text-[#f2f2f2]' : 'text-[#a2a2a2] hover:text-[#f2f2f2]'
                 }`}
               >
-                {track.parentTrack ? `↳ ${track.shortTitle}` : track.shortTitle}
+                <span>{track.parentTrack ? `↳ ${track.shortTitle}` : track.shortTitle}</span>
+                {progress.enrolledTrack === track.id && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 bg-[#dc1f3a]"
+                    title="Currently enrolled path"
+                    aria-label="Enrolled"
+                  />
+                )}
               </span>
               <span className="tabular-nums text-[12px] text-[#757575]">
                 {stats.completed}/{stats.total}
@@ -199,6 +212,19 @@ export function LessonView({
 
             {isOpen && (
               <div className="mt-4 space-y-4">
+                {progress.enrolledTrack !== track.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTick()
+                      onEnroll(track.id)
+                    }}
+                    className="flex w-full items-center justify-between border border-[#262626] bg-[#111110] px-2.5 py-1.5 text-[11.5px] text-[#d1bc8c] transition-colors hover:border-[#dc1f3a] hover:text-[#f2f2f2] cursor-pointer"
+                  >
+                    <span>Enroll in {track.shortTitle}</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                )}
                 {modules.map((mod) => (
                   <div key={mod.title}>
                     <div className="mb-1.5 text-[12px] text-[#757575]">{mod.title}</div>
@@ -443,21 +469,34 @@ export function LessonView({
                   </Magnet>
                 </ClickSpark>
 
-                <span className="hidden text-[12px] text-[#8f8d87] sm:inline">
-                  Shortcuts:{' '}
-                  <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
-                    [
-                  </kbd>{' '}
-                  previous,{' '}
-                  <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
-                    ]
-                  </kbd>{' '}
-                  next,{' '}
-                  <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
-                    Cmd+K
-                  </kbd>{' '}
-                  jump
-                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTick()
+                      setEnrollModalOpen(true)
+                    }}
+                    className="inline-flex items-center gap-1.5 border border-[#262626] bg-[#111110] px-3 py-2 text-[12px] text-[#d1bc8c] transition-colors hover:border-[#d1bc8c]/60 hover:text-[#f2f2f2] cursor-pointer"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    <span>Switch path</span>
+                  </button>
+                  <span className="hidden text-[12px] text-[#8f8d87] sm:inline">
+                    Shortcuts:{' '}
+                    <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
+                      [
+                    </kbd>{' '}
+                    previous,{' '}
+                    <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
+                      ]
+                    </kbd>{' '}
+                    next,{' '}
+                    <kbd className="border border-[#262626] bg-[#161615] px-1.5 py-0.5 font-mono text-[11px] text-[#d1bc8c]">
+                      Cmd+K
+                    </kbd>{' '}
+                    jump
+                  </span>
+                </div>
               </div>
 
               <div className="mt-8 grid gap-4 border-t border-[#1c1c1a] pt-6 sm:grid-cols-2">
@@ -496,7 +535,22 @@ export function LessonView({
                     <span className="text-[14px] font-medium text-[#f2f2f2]">{next.title}</span>
                   </button>
                 ) : (
-                  <div />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTick()
+                      setEnrollModalOpen(true)
+                    }}
+                    className="group flex flex-col items-end gap-1 border border-[#dc1f3a]/60 bg-[#141011] p-4 text-right transition-colors hover:border-[#dc1f3a] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 text-[12px] text-[#d1bc8c]">
+                      End of {trackMeta.shortTitle} track
+                      <Compass className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="text-[14px] font-medium text-[#f2f2f2]">
+                      Choose next path or module
+                    </span>
+                  </button>
                 )}
               </div>
             </footer>
@@ -508,6 +562,8 @@ export function LessonView({
         open={completeModalOpen}
         lesson={lesson}
         nextLesson={next}
+        completedLessons={progress.completedLessons}
+        enrolledTrack={progress.enrolledTrack}
         trackCompleted={trackStats.completed}
         trackTotal={trackStats.total}
         onClose={() => setCompleteModalOpen(false)}
@@ -518,6 +574,21 @@ export function LessonView({
             onAdvanceLesson(next.id)
           }
         }}
+        onEnroll={(trackId, lessonId) => {
+          onCompleteLesson(lesson)
+          setCompleteModalOpen(false)
+          onEnroll(trackId, lessonId)
+        }}
+      />
+
+      <PathEnrollModal
+        open={enrollModalOpen}
+        completedLessons={progress.completedLessons}
+        enrolledTrack={progress.enrolledTrack}
+        currentTrack={lesson.track}
+        preferSpecializations={lesson.track === 'core' && !next}
+        onClose={() => setEnrollModalOpen(false)}
+        onEnroll={onEnroll}
       />
     </div>
   )

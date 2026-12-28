@@ -1,3 +1,4 @@
+import { isTrackId } from '../types/curriculum'
 import type { ProgressState } from './progress'
 
 export interface LocalHealth {
@@ -88,6 +89,7 @@ const EMPTY_REMOTE_PROGRESS: RemoteProgress = {
   solvedChallenges: [],
   bookmarks: [],
   lastLessonId: null,
+  enrolledTrack: null,
   xp: 0,
   submissions: [],
   updatedAt: null,
@@ -317,6 +319,11 @@ export function normalizeRemoteProgress(raw: unknown): RemoteProgress {
         : typeof nested.last_lesson_id === 'string'
           ? nested.last_lesson_id
           : null,
+    enrolledTrack: isTrackId(nested.enrolledTrack)
+      ? nested.enrolledTrack
+      : isTrackId(nested.enrolled_track)
+        ? nested.enrolled_track
+        : null,
     xp: typeof nested.xp === 'number' && Number.isFinite(nested.xp) ? nested.xp : 0,
     submissions,
     updatedAt:
@@ -434,6 +441,7 @@ export async function pushProgress(state: ProgressState): Promise<RemoteProgress
       solvedChallenges: state.solvedChallenges,
       bookmarks: state.bookmarks,
       lastLessonId: state.lastLessonId,
+      enrolledTrack: state.enrolledTrack,
       xp: state.xp,
     },
   })

@@ -286,6 +286,32 @@ priv fn sync_last_lesson_live(cfg: Config, port: u16, lesson_id: str) -> bool ne
     put_progress_to_host(port, token, payload)
 }
 
+priv fn sync_enrolled_track_live(cfg: Config, port: u16, track: str) -> bool needs { std.sys.Fs, std.sys.Random, std.sys.Net } {
+    let token = try { get_or_create_token(cfg)? } catch { _ => return false }
+    if token.len() == 0 { return false }
+    let payload: str = "{\"enrolledTrack\":"
+    payload.push(json_quote(track))
+    payload.push("}")
+    put_progress_to_host(port, token, payload)
+}
+
+pub fn find_next_unsolved_in_track(manifest: Manifest, state: ProgressState, track: str, skip_id: str) -> Option<u64> {
+    if track.len() == 0 { return .None }
+    for i in 0..manifest.challenges.len() {
+        let ch = manifest.challenges[i]
+        if ch.track == track && !is_solved(state, ch.id) && (skip_id.len() == 0 || ch.id != skip_id) {
+            return .Some(i)
+        }
+    }
+    for i in 0..manifest.challenges.len() {
+        let ch = manifest.challenges[i]
+        if ch.track == track && !is_solved(state, ch.id) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
 pub fn find_next_unsolved_index(manifest: Manifest, state: ProgressState, skip_id: str) -> Option<u64> {
     for i in 0..manifest.challenges.len() {
         let cid = manifest.challenges[i].id
@@ -392,8 +418,10 @@ priv fn cmd_help() needs { std.sys.Env, std.sys.Stdio } {
     println("")
     let c1 = bone(color, "rite init [dir]      ")
     let d1 = muted(color, "Init workspace (or scaffold a lesson-id)")
-    let c2 = bone(color, "rite next [--dir P]  ")
-    let d2 = muted(color, "Advance to the next unsolved ritual")
+    let c2 = bone(color, "rite next [--track T]")
+    let d2 = muted(color, "Advance to next unsolved ritual in enrolled track")
+    let c2b = bone(color, "rite enroll <track>  ")
+    let d2b = muted(color, "Choose active path (core/advanced/wasm/game/native/web)")
     let c3 = bone(color, "rite check [id]      ")
     let d3 = muted(color, "Verify with blood (aliases: verify, test)")
     let c4 = bone(color, "rite watch [id]      ")
@@ -412,6 +440,7 @@ priv fn cmd_help() needs { std.sys.Env, std.sys.Stdio } {
     let d10 = muted(color, "Print browser pairing URL")
     println("  $c1  $d1")
     println("  $c2  $d2")
+    println("  $c2b  $d2b")
     println("  $c3  $d3")
     println("  $c4  $d4")
     println("  $c5  $d5")
@@ -471,6 +500,7 @@ priv fn cmd_status(cfg: Config) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     println("  $brand  $xp_s  $dot  $ratio_s  $solved_lbl")
     println("")
     let tracks: [str; 6] = ["core", "advanced", "wasm", "game", "native", "web"]
+    let enrolled = state.enrolledTrack ?? ""
     for t in tracks {
         let tot: u64 = 0
         let dn: u64 = 0
@@ -484,7 +514,8 @@ priv fn cmd_status(cfg: Config) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
         let b = colored_bar(color, dn, tot, 20)
         let tr_txt = "$dn/$tot"
         let tr_s = bone(color, tr_txt)
-        println("  $label  $b  $tr_s")
+        let mark = if enrolled == t { crimson(color, " * enrolled") } else { "" }
+        println("  $label  $b  $tr_s$mark")
     }
     if state.submissions.len() > 0 {
         println("")
@@ -597,7 +628,48 @@ priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
     0
 }
 
-priv fn cmd_next(cfg: Config, custom_dir: str, port: u16) -> u8
+priv fn cmd_enroll(cfg: Config, track_arg: str, port: u16) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
+{
+    let color = use_color()
+    let brand = bold_crimson(color, "RITE")
+    let fail_tag = bold_crimson(color, "FAIL")
+    let state = load_state(cfg)
+    if track_arg.len() == 0 {
+        let cur = state.enrolledTrack ?? "none"
+        let cur_s = bone(color, cur)
+        let msg = muted(color, "Enrolled:")
+        println("")
+        println("  $brand  $msg $cur_s")
+        print_kv(color, "Paths ", "core, advanced, wasm, game, native, web")
+        print_kv(color, "Usage ", "rite enroll <track>")
+        println("")
+        return 0
+    }
+    if !is_valid_track(track_arg) {
+        println("")
+        println("  $fail_tag  unknown track '$track_arg'")
+        print_kv(color, "Paths ", "core, advanced, wasm, game, native, web")
+        println("")
+        return 1
+    }
+    let _ = try { set_enrolled_track(cfg, track_arg)? } catch {
+        _ => {
+            println("  $fail_tag  could not save enrolled track")
+            return 1
+        }
+    }
+    let synced = sync_enrolled_track_live(cfg, port, track_arg)
+    let trk_s = bold_bone(color, track_arg)
+    let sync_s = if synced { muted(color, " · synced") } else { "" }
+    println("")
+    println("  $brand  enrolled in $trk_s$sync_s")
+    print_kv(color, "Next", "rite next")
+    println("")
+    0
+}
+
+priv fn cmd_next(cfg: Config, custom_dir: str, track_override: str, port: u16) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
 {
     let color = use_color()
@@ -628,7 +700,31 @@ priv fn cmd_next(cfg: Config, custom_dir: str, port: u16) -> u8
         ""
     }
 
-    let .Some(idx) = find_next_unsolved_index(manifest, state, skip_id) else {
+    let preferred_track = if track_override.len() > 0 {
+        if !is_valid_track(track_override) {
+            println("  $fail_tag  unknown track '$track_override'")
+            print_kv(color, "Paths", "core, advanced, wasm, game, native, web")
+            return 1
+        }
+        let _ = try { set_enrolled_track(cfg, track_override)? }
+        let _ = sync_enrolled_track_live(cfg, port, track_override)
+        track_override.clone()
+    } else if state.enrolledTrack is .Some(t) && is_valid_track(t) {
+        t.clone()
+    } else {
+        ""
+    }
+
+    let idx_opt: Option<u64> = if preferred_track.len() > 0 {
+        match find_next_unsolved_in_track(manifest, state, preferred_track, skip_id) {
+            .Some(i) => .Some(i),
+            .None => find_next_unsolved_index(manifest, state, skip_id),
+        }
+    } else {
+        find_next_unsolved_index(manifest, state, skip_id)
+    }
+
+    let .Some(idx) = idx_opt else {
         let tot = manifest.challenges.len()
         let done_hdr = bold_crimson(color, "RITE COMPLETE")
         let done_info = bone(color, "$tot/$tot rituals solved · ${state.xp} XP")
@@ -1069,7 +1165,8 @@ pub fn main() -> u8 {
             "list" => { cmd_list(cfg, track_filter); 0 },
             "status" => { cmd_status(cfg); 0 },
             "init" => cmd_init(cfg, pos_arg, custom_dir, port),
-            "next" => cmd_next(cfg, custom_dir, port),
+            "next" => cmd_next(cfg, custom_dir, track_filter, port),
+            "enroll" => cmd_enroll(cfg, pos_arg, port),
             "hint" => cmd_hint(cfg, pos_arg),
             "check" | "verify" | "test" => cmd_check(cfg, pos_arg, port),
             "watch" => cmd_watch(cfg, pos_arg, port),

@@ -1,9 +1,12 @@
+import { isTrackId, type TrackId } from '../types/curriculum'
+
 export interface ProgressState {
   completedLessons: string[]
   passedQuizzes: string[]
   solvedChallenges: string[]
   bookmarks: string[]
   lastLessonId: string | null
+  enrolledTrack: TrackId | null
   xp: number
 }
 
@@ -15,6 +18,7 @@ export const DEFAULT_PROGRESS: ProgressState = {
   solvedChallenges: [],
   bookmarks: [],
   lastLessonId: null,
+  enrolledTrack: null,
   xp: 0,
 }
 
@@ -30,6 +34,7 @@ export function loadProgress(): ProgressState {
       solvedChallenges: Array.isArray(parsed.solvedChallenges) ? parsed.solvedChallenges : [],
       bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
       lastLessonId: typeof parsed.lastLessonId === 'string' ? parsed.lastLessonId : null,
+      enrolledTrack: isTrackId(parsed.enrolledTrack) ? parsed.enrolledTrack : null,
       xp: typeof parsed.xp === 'number' ? parsed.xp : 0,
     }
   } catch {

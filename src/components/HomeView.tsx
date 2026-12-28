@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { ArrowRight, BookOpen, Bookmark, Check, Code2, Copy, FlaskConical } from 'lucide-react'
+import { ArrowRight, BookOpen, Bookmark, Check, Code2, Compass, Copy, FlaskConical } from 'lucide-react'
 import type { LabId, TrackId } from '../types/curriculum'
 import {
   ALL_LESSONS,
   TRACKS,
+  getEntryLessonForTrack,
   getLessonById,
+  getModulesForTrack,
   getTotalXpAvailable,
   getTrackMeta,
   getTrackStats,
@@ -18,12 +20,14 @@ import {
   SpotlightCard,
 } from './reactbits'
 import { BloodMark } from './BloodMark'
+import { PathEnrollModal } from './PathEnrollPicker'
 import { playTick } from '../lib/sfx'
 import type { ReferenceTab } from './ReferenceView'
 
 interface HomeViewProps {
   progress: ProgressState
   onStartTrack: (trackId: TrackId) => void
+  onEnroll: (trackId: TrackId, lessonId?: string) => void
   onResumeLesson: (lessonId: string) => void
   onOpenLab: (labId: LabId) => void
   onOpenReference: (tab?: ReferenceTab) => void
@@ -32,21 +36,29 @@ interface HomeViewProps {
 export function HomeView({
   progress,
   onStartTrack,
+  onEnroll,
   onResumeLesson,
   onOpenLab,
   onOpenReference,
 }: HomeViewProps) {
   const [copiedCmd, setCopiedCmd] = useState(false)
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false)
+  const [enrollInitialTrack, setEnrollInitialTrack] = useState<TrackId | null>(null)
 
   const totalLessons = ALL_LESSONS.length
   const totalCompleted = progress.completedLessons.length
   const totalXpAvailable = getTotalXpAvailable()
   const overallPct = totalLessons ? Math.round((totalCompleted / totalLessons) * 100) : 0
+  const coreStats = getTrackStats('core', progress.completedLessons)
+  const coreComplete = coreStats.total > 0 && coreStats.completed === coreStats.total
+  const enrolledMeta = progress.enrolledTrack ? getTrackMeta(progress.enrolledTrack) : null
 
   const resumeLessonId =
     progress.lastLessonId && ALL_LESSONS.some((l) => l.id === progress.lastLessonId)
       ? progress.lastLessonId
-      : ALL_LESSONS.find((l) => !progress.completedLessons.includes(l.id))?.id ?? ALL_LESSONS[0]?.id
+      : progress.enrolledTrack
+        ? getEntryLessonForTrack(progress.enrolledTrack, progress.completedLessons)?.id
+        : ALL_LESSONS.find((l) => !progress.completedLessons.includes(l.id))?.id ?? ALL_LESSONS[0]?.id
   const resumeLesson = resumeLessonId ? getLessonById(resumeLessonId) : undefined
 
   const bookmarkedLessons = progress.bookmarks
@@ -76,8 +88,25 @@ export function HomeView({
               <p className="mt-2 max-w-[60ch] text-[14px] leading-[1.6] text-[#a2a2a2]">
                 {totalCompleted > 0 && resumeLesson
                   ? `Continue with ${resumeLesson.title} (${getTrackMeta(resumeLesson.track).shortTitle}).`
-                  : 'Pick a track to start learning Blood step by step.'}
+                  : 'Start with Core, or enroll directly in any track or module below.'}
               </p>
+              {enrolledMeta && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                  <span className="blood-stamp-flat text-[10px] tracking-[0.06em]">ENROLLED</span>
+                  <span className="text-[#d1bc8c]">{enrolledMeta.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTick()
+                      setEnrollInitialTrack(progress.enrolledTrack)
+                      setEnrollModalOpen(true)
+                    }}
+                    className="text-[#8a8a8a] underline decoration-[#3a3a36] underline-offset-2 transition-colors hover:text-[#f2f2f2] cursor-pointer"
+                  >
+                    Change path
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
@@ -104,6 +133,19 @@ export function HomeView({
                   <span className="text-[#8f8d87]"> / {totalXpAvailable.toLocaleString()}</span>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTick()
+                  setEnrollInitialTrack(null)
+                  setEnrollModalOpen(true)
+                }}
+                className="inline-flex items-center gap-2 border border-[#262626] bg-[#111110] px-4 py-2.5 text-[13px] font-medium text-[#d1bc8c] transition-colors hover:border-[#d1bc8c]/60 hover:text-[#f2f2f2] cursor-pointer"
+              >
+                <Compass className="h-4 w-4" />
+                <span>Pick path</span>
+              </button>
 
               <ClickSpark>
                 <Magnet maxOffset={4}>
@@ -154,17 +196,41 @@ export function HomeView({
 
       {/* 6 Curriculum Tracks (3x2 grid) */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-12 md:px-8">
+        {coreComplete && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-[#dc1f3a]/40 bg-[#141011] px-4 py-3 text-[13px]">
+            <div className="text-[#e3e1dd]">
+              <span className="font-semibold text-[#d1bc8c]">Core complete.</span>{' '}
+              Enroll directly in any specialization path or open a track’s modules to start at a specific section.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playTick()
+                setEnrollInitialTrack(null)
+                setEnrollModalOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 border border-[#dc1f3a] bg-[#dc1f3a] px-3 py-1.5 text-[12px] font-semibold text-[#090909] transition-colors hover:bg-[#ff4057] cursor-pointer"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>Choose path</span>
+            </button>
+          </div>
+        )}
+
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {TRACKS.map((track, idx) => {
             const stats = getTrackStats(track.id, progress.completedLessons)
+            const moduleCount = getModulesForTrack(track.id, progress.completedLessons).length
+            const isEnrolled = progress.enrolledTrack === track.id
             return (
-              <AnimatedContent key={track.id} delay={idx * 0.035}>
+              <AnimatedContent key={track.id} delay={idx * 0.035} className="h-full">
                 <SpotlightCard
+                  active={isEnrolled}
                   onClick={() => {
                     playTick()
-                    onStartTrack(track.id)
+                    onEnroll(track.id)
                   }}
-                  className="group flex h-full cursor-pointer flex-col bg-[#111110]"
+                  className="group flex h-full cursor-pointer flex-col"
                 >
                   <div className="aspect-[16/9] w-full overflow-hidden border-b border-[#262626] bg-[#0a0a0a]">
                     <img
@@ -176,7 +242,7 @@ export function HomeView({
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="blood-stamp-flat text-[11px] tracking-[0.04em]">
-                        {track.accentStamp}
+                        {isEnrolled ? 'ENROLLED' : track.accentStamp}
                       </span>
                       <span className="tabular-nums text-[12px] text-[#8a8a8a]">
                         {stats.completed}/{stats.total} lessons
@@ -193,12 +259,26 @@ export function HomeView({
                     <p className="mt-2.5 flex-1 text-[13.5px] leading-[1.6] text-[#a2a2a2]">
                       {track.tagline}
                     </p>
-                    <div className="mt-4 flex items-center justify-between border-t border-[#1c1c1a] pt-3.5 text-[13px]">
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#1c1c1a] pt-3.5 text-[13px]">
                       <span className="inline-flex items-center gap-1.5 font-medium text-[#f2f2f2] transition-colors group-hover:text-[#dc1f3a]">
-                        <span>{stats.completed > 0 ? 'Continue' : 'Open track'}</span>
+                        <span>{stats.completed > 0 ? 'Continue' : isEnrolled ? 'Open track' : 'Enroll'}</span>
                         <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                       </span>
-                      <span className="tabular-nums text-[#757575]">~{stats.totalMinutes} min</span>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            playTick()
+                            setEnrollInitialTrack(track.id)
+                            setEnrollModalOpen(true)
+                          }}
+                          className="border border-[#262626] bg-[#161615] px-2 py-0.5 text-[11px] text-[#d1bc8c] transition-colors hover:border-[#d1bc8c]/60 hover:text-[#f2f2f2] cursor-pointer"
+                        >
+                          {moduleCount} modules
+                        </button>
+                        <span className="tabular-nums text-[12px] text-[#757575]">~{stats.totalMinutes}m</span>
+                      </div>
                     </div>
                   </div>
                   <div className="h-[2px] w-full bg-[#1c1c1a]">
@@ -318,6 +398,15 @@ export function HomeView({
           </a>
         </div>
       </footer>
+      <PathEnrollModal
+        open={enrollModalOpen}
+        completedLessons={progress.completedLessons}
+        enrolledTrack={progress.enrolledTrack}
+        preferSpecializations={coreComplete && !enrollInitialTrack}
+        initialExpandedTrack={enrollInitialTrack}
+        onClose={() => setEnrollModalOpen(false)}
+        onEnroll={onEnroll}
+      />
     </div>
   )
 }

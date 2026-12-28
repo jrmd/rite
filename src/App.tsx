@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, Terminal, Volume2, VolumeX } from 'lucide-react'
-import type { LabId, Lesson, TrackId } from './types/curriculum'
-import { ALL_LESSONS, getLessonById, getLessonsForTrack } from './data'
+import { isTrackId, type LabId, type Lesson, type TrackId } from './types/curriculum'
+import { ALL_LESSONS, getEntryLessonForTrack, getLessonById, getLessonsForTrack } from './data'
 import {
   loadProgress,
   saveProgress,
@@ -34,7 +34,6 @@ import {
 
 type RouteView = 'home' | 'lesson' | 'reference'
 
-const VALID_TRACKS = new Set<TrackId>(['core', 'advanced', 'wasm', 'game', 'native', 'web'])
 const VALID_REF_TABS = new Set<ReferenceTab>([
   'cheatsheet',
   'diagnostics',
@@ -69,8 +68,8 @@ function readInitialRoute(initialProgress: ProgressState): {
       }
     }
 
-    if (trackParam && VALID_TRACKS.has(trackParam as TrackId)) {
-      const lessons = getLessonsForTrack(trackParam as TrackId)
+    if (trackParam && isTrackId(trackParam)) {
+      const lessons = getLessonsForTrack(trackParam)
       if (lessons.length > 0) {
         const firstIncomplete = lessons.find(
           (l) => !initialProgress.completedLessons.includes(l.id),
@@ -108,6 +107,7 @@ function mergeRemoteIntoProgress(local: ProgressState, remote: RemoteProgress): 
     solvedChallenges,
     bookmarks,
     lastLessonId: remote.lastLessonId ?? local.lastLessonId,
+    enrolledTrack: remote.enrolledTrack ?? local.enrolledTrack,
     xp: Math.max(local.xp, remote.xp),
   }
 }
@@ -301,12 +301,54 @@ export default function App() {
 
   const startTrack = useCallback(
     (trackId: TrackId) => {
-      const lessons = getLessonsForTrack(trackId)
-      if (!lessons.length) return
-      const firstIncomplete = lessons.find((l) => !progress.completedLessons.includes(l.id))
-      openLesson((firstIncomplete ?? lessons[0]).id)
+      const entry = getEntryLessonForTrack(trackId, progress.completedLessons)
+      if (!entry) return
+      openLesson(entry.id)
     },
     [progress.completedLessons, openLesson],
+  )
+
+  const handleEnroll = useCallback(
+    (trackId: TrackId, lessonId?: string) => {
+      const explicitLesson = lessonId ? getLessonById(lessonId) : undefined
+      const target = explicitLesson ?? getEntryLessonForTrack(trackId, progress.completedLessons)
+      const nextLessonId = target?.id ?? progress.lastLessonId
+
+      setProgress((prev) => {
+        const next: ProgressState = {
+          ...prev,
+          enrolledTrack: trackId,
+          lastLessonId: nextLessonId,
+        }
+        syncProgressUp(next)
+        return next
+      })
+
+      if (target) {
+        setActiveLessonId(target.id)
+        setView('lesson')
+        if (hostPairedRef.current) {
+          void scaffoldLessonLocally(target.id).then((res) => {
+            if (!res?.ok) return
+            if (res.progress) {
+              setSubmissions(res.progress.submissions)
+              setProgress((prev) => mergeRemoteIntoProgress(prev, res.progress!))
+            }
+            if (res.created) {
+              pushToast({
+                id: `scaffold-${Date.now()}`,
+                kind: 'info',
+                title: 'Next challenge ready',
+                detail: res.file || res.folder,
+                lessonId: res.lessonId,
+                createdAt: Date.now(),
+              })
+            }
+          })
+        }
+      }
+    },
+    [progress.completedLessons, progress.lastLessonId, pushToast, syncProgressUp],
   )
 
   const handleCompleteLesson = useCallback((lesson: Lesson) => {
@@ -637,6 +679,7 @@ export default function App() {
         <HomeView
           progress={progress}
           onStartTrack={startTrack}
+          onEnroll={handleEnroll}
           onResumeLesson={openLesson}
           onOpenLab={openLab}
           onOpenReference={openReference}
@@ -652,6 +695,7 @@ export default function App() {
           onOpenHostModal={() => setHostModalOpen(true)}
           onSelectLesson={openLesson}
           onAdvanceLesson={advanceLesson}
+          onEnroll={handleEnroll}
           onCompleteLesson={handleCompleteLesson}
           onToggleComplete={handleToggleComplete}
           onPassQuiz={handlePassQuiz}

@@ -108,7 +108,7 @@ export function SpotlightCard({
             : `radial-gradient(360px circle at var(--spot-x, 50%) var(--spot-y, 50%), ${spotlightColor}, transparent 68%)`,
         }}
       />
-      <div className="relative z-10">{children}</div>
+      <div className="relative z-10 flex h-full flex-1 flex-col">{children}</div>
     </div>
   );
 }

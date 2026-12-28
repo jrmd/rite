@@ -163,6 +163,10 @@ pub fn merge_progress(cfg: Config, patch: ProgressPatch) -> ProgressState needs 
             .Some(id) => .Some(id.clone()),
             .None => cur.lastLessonId,
         },
+        enrolledTrack: match patch.enrolledTrack {
+            .Some(t) if is_valid_track(t) => .Some(t.clone()),
+            _ => cur.enrolledTrack,
+        },
         xp: 0,
         submissions: cur.submissions,
         workspaceBindings: cur.workspaceBindings,
@@ -197,6 +201,7 @@ pub fn record_submission(cfg: Config, move sub: Submission) -> (ProgressState, b
         solvedChallenges: solved,
         bookmarks: cur.bookmarks,
         lastLessonId: cur.lastLessonId,
+        enrolledTrack: cur.enrolledTrack,
         xp: 0,
         submissions: subs,
         workspaceBindings: cur.workspaceBindings,
@@ -222,6 +227,13 @@ pub fn register_binding_and_last(cfg: Config, lesson_id: str, dir: str) -> Progr
         })
     }
     cur.lastLessonId = .Some(lesson_id.clone())
+    save_state_atomic(cfg, cur)?
+    cur
+}
+
+pub fn set_enrolled_track(cfg: Config, track: str) -> ProgressState needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cur = load_state(cfg)
+    cur.enrolledTrack = .Some(track.clone())
     save_state_atomic(cfg, cur)?
     cur
 }
