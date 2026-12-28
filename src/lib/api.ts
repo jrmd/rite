@@ -47,6 +47,16 @@ export interface VerifySnippetResult {
   error?: string
 }
 
+export interface ScaffoldResult {
+  ok: boolean
+  created: boolean
+  lessonId: string
+  folder: string
+  dir: string
+  file: string
+  progress?: RemoteProgress
+}
+
 export type SyncEventPayload =
   | { type: 'connected'; mode?: 'local'; bloodVersion?: string; timestamp: string }
   | { type: 'progress'; progress: RemoteProgress; timestamp: string }
@@ -428,6 +438,30 @@ export async function pushProgress(state: ProgressState): Promise<RemoteProgress
     },
   })
   return normalizeRemoteProgress(data)
+}
+
+export async function scaffoldLessonLocally(lessonId: string): Promise<ScaffoldResult | null> {
+  try {
+    const data = await apiFetch<Record<string, unknown>>('/api/scaffold', {
+      method: 'POST',
+      body: { lessonId },
+      timeoutMs: 5000,
+    })
+    return {
+      ok: data.ok !== false,
+      created: Boolean(data.created),
+      lessonId: typeof data.lessonId === 'string' ? data.lessonId : lessonId,
+      folder: typeof data.folder === 'string' ? data.folder : '',
+      dir: typeof data.dir === 'string' ? data.dir : '',
+      file: typeof data.file === 'string' ? data.file : '',
+      progress:
+        data.state && typeof data.state === 'object'
+          ? normalizeRemoteProgress(data.state)
+          : undefined,
+    }
+  } catch {
+    return null
+  }
 }
 
 export async function verifySnippetLocally(

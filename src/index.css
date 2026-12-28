@@ -203,6 +203,18 @@
   );
 }
 
+/* Native modal dialog top-layer backdrop & scroll containment */
+dialog.rite-modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rite-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(10, 10, 10, 0.82);
+  backdrop-filter: blur(2px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

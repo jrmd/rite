@@ -32,6 +32,7 @@ interface ChallengePanelProps {
   hostPaired?: boolean
   onOpenHostModal?: () => void
   onSolve: (remoteProgress?: RemoteProgress, submission?: SubmissionRecord) => void
+  onChallengeCompleted?: () => void
   onOpenPlayground?: (code: string) => void
 }
 
@@ -60,6 +61,7 @@ export function ChallengePanel({
   hostPaired,
   onOpenHostModal,
   onSolve,
+  onChallengeCompleted,
   onOpenPlayground,
 }: ChallengePanelProps) {
   const isPaired = hostConnected && (hostPaired ?? true)
@@ -100,9 +102,13 @@ export function ChallengePanel({
       }
       setVerifyResult(res)
       if (res.passed) {
+        const newlySolved = !solved
         playComplete()
-        if (!solved || res.progress || res.submission) {
+        if (newlySolved || res.progress || res.submission) {
           onSolve(res.progress, res.submission)
+        }
+        if (newlySolved) {
+          onChallengeCompleted?.()
         }
       } else {
         playError()
@@ -175,12 +181,16 @@ export function ChallengePanel({
   }
 
   const handleMarkComplete = () => {
-    if (!solved) {
+    const newlySolved = !solved
+    if (newlySolved) {
       playComplete()
     } else {
       playTick()
     }
     onSolve()
+    if (newlySolved) {
+      onChallengeCompleted?.()
+    }
   }
 
   return (

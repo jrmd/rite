@@ -11,6 +11,7 @@ import {
   checkHealth,
   fetchLocalState,
   pushProgress,
+  scaffoldLessonLocally,
   subscribeEvents,
   type LocalHealth,
   type RemoteProgress,
@@ -136,8 +137,18 @@ export default function App() {
   const [sseConnected, setSseConnected] = useState(false)
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([])
   const [toasts, setToasts] = useState<LiveToastItem[]>([])
+  const [challengeCompleteSignal, setChallengeCompleteSignal] = useState<{
+    lessonId: string
+    seq: number
+  } | null>(null)
   const hostPairedRef = useRef(false)
   hostPairedRef.current = hostPaired
+  const activeLessonIdRef = useRef(activeLessonId)
+  activeLessonIdRef.current = activeLessonId
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const solvedChallengesRef = useRef(progress.solvedChallenges)
+  solvedChallengesRef.current = progress.solvedChallenges
 
   // Scrub one-shot deep-link query params after hydrating initial view
   useEffect(() => {
@@ -204,8 +215,22 @@ export default function App() {
           setProgress((prev) => mergeRemoteIntoProgress(prev, nextState))
         }
         if (ev.type === 'submission' && ev.submission) {
-          if (ev.submission.passed) playComplete()
-          else playError()
+          if (ev.submission.passed) {
+            playComplete()
+            const subLessonId = ev.submission.lessonId
+            if (
+              viewRef.current === 'lesson' &&
+              subLessonId === activeLessonIdRef.current &&
+              !solvedChallengesRef.current.includes(subLessonId)
+            ) {
+              setChallengeCompleteSignal((prev) => ({
+                lessonId: subLessonId,
+                seq: (prev?.seq ?? 0) + 1,
+              }))
+            }
+          } else {
+            playError()
+          }
           pushToast(buildToastFromSyncEvent(ev))
         }
       }
@@ -249,6 +274,31 @@ export default function App() {
     setProgress((prev) => ({ ...prev, lastLessonId: lessonId }))
   }, [])
 
+  const advanceLesson = useCallback(
+    (lessonId: string) => {
+      openLesson(lessonId)
+      if (!hostPairedRef.current) return
+      void scaffoldLessonLocally(lessonId).then((res) => {
+        if (!res?.ok) return
+        if (res.progress) {
+          setSubmissions(res.progress.submissions)
+          setProgress((prev) => mergeRemoteIntoProgress(prev, res.progress!))
+        }
+        if (res.created) {
+          pushToast({
+            id: `scaffold-${Date.now()}`,
+            kind: 'info',
+            title: 'Next challenge ready',
+            detail: res.file || res.folder,
+            lessonId: res.lessonId,
+            createdAt: Date.now(),
+          })
+        }
+      })
+    },
+    [openLesson, pushToast],
+  )
+
   const startTrack = useCallback(
     (trackId: TrackId) => {
       const lessons = getLessonsForTrack(trackId)
@@ -258,6 +308,19 @@ export default function App() {
     },
     [progress.completedLessons, openLesson],
   )
+
+  const handleCompleteLesson = useCallback((lesson: Lesson) => {
+    setProgress((prev) => {
+      if (prev.completedLessons.includes(lesson.id)) return prev
+      const next = {
+        ...prev,
+        completedLessons: [...prev.completedLessons, lesson.id],
+        xp: prev.xp + lesson.xp,
+      }
+      syncProgressUp(next)
+      return next
+    })
+  }, [syncProgressUp])
 
   const handleToggleComplete = useCallback((lesson: Lesson) => {
     setProgress((prev) => {
@@ -588,9 +651,12 @@ export default function App() {
           hostPaired={hostPaired}
           onOpenHostModal={() => setHostModalOpen(true)}
           onSelectLesson={openLesson}
+          onAdvanceLesson={advanceLesson}
+          onCompleteLesson={handleCompleteLesson}
           onToggleComplete={handleToggleComplete}
           onPassQuiz={handlePassQuiz}
           onSolveChallenge={handleSolveChallenge}
+          challengeCompleteSignal={challengeCompleteSignal}
           onToggleBookmark={handleToggleBookmark}
           onOpenPlayground={openPlayground}
         />

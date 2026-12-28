@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -23,6 +23,7 @@ import { LessonSectionRenderer } from './LessonSectionRenderer'
 import { QuizCard } from './QuizCard'
 import { ChallengePanel } from './ChallengePanel'
 import { LabStage } from './LabStage'
+import { ModuleCompleteModal } from './ModuleCompleteModal'
 import { ClickSpark, DecryptedText, Magnet } from './reactbits'
 import { playComplete, playTick } from '../lib/sfx'
 
@@ -33,6 +34,8 @@ interface LessonViewProps {
   hostPaired?: boolean
   onOpenHostModal?: () => void
   onSelectLesson: (lessonId: string) => void
+  onAdvanceLesson: (lessonId: string) => void
+  onCompleteLesson: (lesson: Lesson) => void
   onToggleComplete: (lesson: Lesson) => void
   onPassQuiz: (quizId: string) => void
   onSolveChallenge: (
@@ -40,6 +43,7 @@ interface LessonViewProps {
     remoteProgress?: RemoteProgress,
     submission?: SubmissionRecord,
   ) => void
+  challengeCompleteSignal?: { lessonId: string; seq: number } | null
   onToggleBookmark: (lessonId: string) => void
   onOpenPlayground: (code: string) => void
 }
@@ -51,14 +55,19 @@ export function LessonView({
   hostPaired,
   onOpenHostModal,
   onSelectLesson,
+  onAdvanceLesson,
+  onCompleteLesson,
   onToggleComplete,
   onPassQuiz,
   onSolveChallenge,
+  challengeCompleteSignal,
   onToggleBookmark,
   onOpenPlayground,
 }: LessonViewProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [completeModalOpen, setCompleteModalOpen] = useState(false)
   const [expandedTrack, setExpandedTrack] = useState<TrackId>(lesson.track)
+  const lastSignalSeqRef = useRef<number | null>(null)
   const trackMeta = getTrackMeta(lesson.track)
   const { prev, next } = getAdjacentLessons(lesson.id)
 
@@ -69,12 +78,25 @@ export function LessonView({
   useEffect(() => {
     setExpandedTrack(lesson.track)
     setSidebarOpen(false)
+    setCompleteModalOpen(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [lesson.id, lesson.track])
+
+  useEffect(() => {
+    if (
+      challengeCompleteSignal &&
+      challengeCompleteSignal.lessonId === lesson.id &&
+      challengeCompleteSignal.seq !== lastSignalSeqRef.current
+    ) {
+      lastSignalSeqRef.current = challengeCompleteSignal.seq
+      setCompleteModalOpen(true)
+    }
+  }, [challengeCompleteSignal, lesson.id])
 
   // Keyboard navigation between lessons ([ and ] or Alt+Arrow)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (completeModalOpen) return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -87,12 +109,12 @@ export function LessonView({
         onSelectLesson(prev.id)
       } else if (e.key === ']' && next) {
         playTick()
-        onSelectLesson(next.id)
+        onAdvanceLesson(next.id)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [prev, next, onSelectLesson])
+  }, [prev, next, onSelectLesson, onAdvanceLesson, completeModalOpen])
 
   const quizPassedCount = useMemo(
     () => lesson.quiz.filter((q) => progress.passedQuizzes.includes(q.id)).length,
@@ -392,6 +414,7 @@ export function LessonView({
                 onSolve={(remoteProgress, submission) =>
                   onSolveChallenge(lesson, remoteProgress, submission)
                 }
+                onChallengeCompleted={() => setCompleteModalOpen(true)}
                 onOpenPlayground={onOpenPlayground}
               />
             </section>
@@ -462,7 +485,7 @@ export function LessonView({
                     type="button"
                     onClick={() => {
                       playTick()
-                      onSelectLesson(next.id)
+                      onAdvanceLesson(next.id)
                     }}
                     className="group flex flex-col items-end gap-1 border border-[#262626] bg-[#111110] p-4 text-right transition-colors hover:border-[#dc1f3a]"
                   >
@@ -480,6 +503,22 @@ export function LessonView({
           </motion.article>
         </div>
       </main>
+
+      <ModuleCompleteModal
+        open={completeModalOpen}
+        lesson={lesson}
+        nextLesson={next}
+        trackCompleted={trackStats.completed}
+        trackTotal={trackStats.total}
+        onClose={() => setCompleteModalOpen(false)}
+        onGoNext={() => {
+          onCompleteLesson(lesson)
+          setCompleteModalOpen(false)
+          if (next) {
+            onAdvanceLesson(next.id)
+          }
+        }}
+      />
     </div>
   )
 }
