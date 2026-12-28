@@ -493,6 +493,60 @@ priv fn handle_connection(
         return
     }
 
+    if req.method == "POST" && req.path == "/api/scaffold" {
+        let body_txt = if req.body.trim().len() == 0 { "{}" } else { req.body.clone() }
+        let sreq = try { std.json.decode<ScaffoldReq>(body_txt)? } catch {
+            _ => {
+                send_json(fd, "400 Bad Request", "{\"error\":\"bad_json\",\"message\":\"Invalid scaffold payload\"}")
+                return
+            }
+        }
+        let manifest = load_manifest(cfg)
+        let state = load_state(cfg)
+        let idx_opt = match sreq.lessonId {
+            .Some(lid) if lid.len() > 0 => find_challenge_index(manifest, lid),
+            _ => find_next_unsolved_index(manifest, state, ""),
+        }
+        let .Some(idx) = idx_opt else {
+            send_json(fd, "404 Not Found", "{\"error\":\"not_found\",\"message\":\"Lesson not found in manifest\"}")
+            return
+        }
+        let .Some(ws_root) = detect_active_workspace(state) else {
+            send_json(fd, "404 Not Found", "{\"error\":\"no_workspace\",\"message\":\"No active Rite workspace found. Run: rite init my-rite\"}")
+            return
+        }
+        let ch = manifest.challenges[idx]
+        let folder = lesson_folder_name(idx, ch.id)
+        let lesson_abs = std.path.join(ws_root, folder)
+        let mod_path = std.path.join(std.path.join(lesson_abs, "src"), ch.moduleFile)
+        let already_exists = std.sys.Fs.exists(mod_path) ?? false
+        if !scaffold_lesson(cfg, ch, lesson_abs, lesson_abs) {
+            send_json(fd, "500 Internal Server Error", "{\"error\":\"io_error\",\"message\":\"Failed to scaffold challenge folder\"}")
+            return
+        }
+        let _ = try { write_workspace_meta(ws_root, ch.id, folder)? }
+        let fresh_state = load_state(cfg)
+        let rel_file = std.path.join(std.path.join(folder, "src"), ch.moduleFile)
+        let encoded_state = std.json.encode<ProgressState>(fresh_state)
+        let ev_payload: str = "{\"state\":"
+        ev_payload.push(encoded_state)
+        ev_payload.push("}")
+        hub_broadcast(hub_ref, "progress", ev_payload)
+        let tag = if !already_exists { "NEXT" } else { "OPEN" }
+        std.sys.Stdio.eprintln("  [$tag] $folder -> $rel_file")
+        let sresp = ScaffoldResp {
+            ok: true,
+            created: !already_exists,
+            lessonId: ch.id.clone(),
+            folder,
+            dir: lesson_abs,
+            file: rel_file,
+            state: fresh_state,
+        }
+        send_json(fd, "200 OK", std.json.encode<ScaffoldResp>(sresp))
+        return
+    }
+
     if req.method == "GET" {
         handle_static(fd, cfg, req, token)
         return

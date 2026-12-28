@@ -115,6 +115,22 @@ pub struct SubmitResp {
     state: ProgressState
 }
 
+@derive(std.Json)
+pub struct ScaffoldReq {
+    lessonId: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct ScaffoldResp {
+    ok: bool
+    created: bool
+    lessonId: str
+    folder: str
+    dir: str
+    file: str
+    state: ProgressState
+}
+
 pub fn empty_state() -> ProgressState {
     ProgressState {
         completedLessons: [],
