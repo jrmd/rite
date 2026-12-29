@@ -378,7 +378,7 @@ export function HomeView({
                 Lint playground
               </div>
               <p className="mt-1 text-[13px] text-[#8a8a8a]">
-                Draft Blood snippets with live 0.0.25 pitfall checks.
+                Draft Blood snippets with live 0.0.26 pitfall checks.
               </p>
             </div>
           </button>

@@ -7,11 +7,11 @@ export const TRACKS: TrackMeta[] = [
     shortTitle: 'Core',
     tagline: 'Zero-RC ownership, typed effects, and verified contracts.',
     description:
-      'Start here if Blood is new to you. Learn storage costs, lexical views, typed effects, linear resources, and zero-RC 24-byte buffers straight from real Blood 0.0.25 code.',
+      'Start here if Blood is new to you. Learn storage costs, lexical views, typed effects, linear resources, and zero-RC 24-byte buffers straight from real Blood 0.0.26 code.',
     image: '/images/track-core.jpg',
     accentStamp: 'START HERE',
     outcomes: [
-      'Read and write idiomatic Blood 0.0.25 syntax with no old forms',
+      'Read and write idiomatic Blood 0.0.26 syntax with no old forms',
       'Reason about Copy, affine move, linear resources, and lexical view borrows',
       'Wire capabilities with needs, fails, provide, and swap fakes in tests',
       'Use refined where types, stateful loops, pattern matching, and the blood CLI',
@@ -75,14 +75,14 @@ export const TRACKS: TrackMeta[] = [
     shortTitle: 'Native',
     tagline: 'Declarative desktop apps, Metal/WGSL rendering, and C/ObjC interop.',
     description:
-      'Target macOS, Linux, and Windows directly with native binaries. Build declarative interfaces with ui and ui.app, keep background work safe across threads with Shared<T> and ui.inbox, and bridge to platform graphics APIs.',
+      'Target macOS, Linux, and Windows directly with native binaries. Build declarative interfaces with ui and ui.app, keep background work safe across threads with Shared<T> and std.sync.Channel, and bridge to platform graphics APIs.',
     image: '/images/track-native.jpg',
     recommendedAfter: 'core',
     accentStamp: 'METAL / GPU',
     outcomes: [
       'Structure declarative views and message updates with ui.app.run and ui.App<Msg>',
       'Keep hit targets and accessibility nodes synchronized with declared frames',
-      'Run background work with fork, Shared<T>, and mailbox delivery via ui.inbox',
+      'Run background work with fork, Shared<T>, and mailbox delivery via std.sync.Channel',
       'Pair Blood structs with C, Metal, and WGSL headers using abi, gpu, and objc',
     ],
   },

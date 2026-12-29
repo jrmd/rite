@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-27T18:40:23.123Z",
+  "generatedAt": "2026-12-29T12:21:07.080Z",
   "version": "0.1.0",
-  "bloodVersion": "0.0.25",
+  "bloodVersion": "0.0.26",
   "totalLessons": 90,
   "challenges": [
     {
@@ -344,12 +344,12 @@
       "xp": 130,
       "quizCount": 2,
       "challengeTitle": "Frame and decode a 2-byte tagged message",
-      "goal": "Implement `encode_msg(tag: str) -> Vec<u8>` using `std.bytes.Writer` (`push_u16_be` + `push_bytes`) and `decode_msg(buf: [u8]) -> str fails { std.Malformed }` using `std.bytes.Reader` and `std.text.from_utf8_slice`.",
-      "starterCode": "namespace wire.tagged\n\npub fn encode_msg(tag: str) -> Vec<u8> {\n    // TODO: write u16_be length + tag bytes with Writer\n    []\n}\n\npub fn decode_msg(buf: [u8]) -> str fails { std.Malformed } {\n    // TODO: skip 2-byte header with Reader and validate remaining UTF-8\n    \"\"\n}\n\ntest \"round-trips tagged message\" {\n    let raw = encode_msg(\"hello\")\n    assert raw.view_of()[..2].len() == 2\n    assert decode_msg(raw)? == \"hello\"\n}",
-      "solutionCode": "namespace wire.tagged\n\npub fn encode_msg(tag: str) -> Vec<u8> {\n    let w = std.bytes.Writer.with_capacity(tag.len() + 2)\n    w.push_u16_be(tag.len().to_u16())\n    w.push_bytes(tag)\n    w.into_vec()\n}\n\npub fn decode_msg(buf: [u8]) -> str fails { std.Malformed } {\n    let r = std.bytes.Reader.new(buf)\n    let _ = r.skip(2)\n    std.text.from_utf8_slice(buf[r.pos()..])?\n}\n\ntest \"round-trips tagged message\" {\n    let raw = encode_msg(\"hello\")\n    assert raw.view_of()[..2].len() == 2\n    assert decode_msg(raw)? == \"hello\"\n}",
+      "goal": "Implement `encode_msg(tag: str) -> Vec<u8>` using `Vec<u8>` (`push_u16_be` + `push_bytes`) and `decode_msg(buf: [u8]) -> str fails { std.Malformed }` using `std.bytes.Reader` and `std.text.from_utf8_slice`.",
+      "starterCode": "namespace wire.tagged\n\npub fn encode_msg(tag: str) -> Vec<u8> {\n    // TODO: write u16_be length + tag bytes into Vec<u8>\n    []\n}\n\npub fn decode_msg(buf: [u8]) -> str fails { std.Malformed } {\n    // TODO: skip 2-byte header with Reader and validate remaining UTF-8\n    \"\"\n}\n\ntest \"round-trips tagged message\" {\n    let raw = encode_msg(\"hello\")\n    assert raw.view_of()[..2].len() == 2\n    assert decode_msg(raw)? == \"hello\"\n}",
+      "solutionCode": "namespace wire.tagged\n\npub fn encode_msg(tag: str) -> Vec<u8> {\n    let w = Vec.with_capacity<u8>(tag.len() + 2)\n    w.push_u16_be(tag.len().to_u16())\n    w.push_bytes(tag)\n    w\n}\n\npub fn decode_msg(buf: [u8]) -> str fails { std.Malformed } {\n    let r = std.bytes.Reader.new(buf)\n    let _ = r.skip(2)\n    std.text.from_utf8_slice(buf[r.pos()..])?\n}\n\ntest \"round-trips tagged message\" {\n    let raw = encode_msg(\"hello\")\n    assert raw.view_of()[..2].len() == 2\n    assert decode_msg(raw)? == \"hello\"\n}",
       "cliCommand": "blood test -k \"round-trips tagged\"",
       "verifyHints": [
-        "Use `w.push_u16_be(tag.len().to_u16())` and `w.into_vec()`.",
+        "Use `Vec.with_capacity<u8>(tag.len() + 2)` and `w.push_u16_be(tag.len().to_u16())`.",
         "Use `r.skip(2)` and `std.text.from_utf8_slice(buf[r.pos()..])?` with no `.clone()`."
       ],
       "packageName": "core_bytes_utf8",
@@ -1328,7 +1328,7 @@
       "moduleTitle": "Shipping & Playable Capstone",
       "order": 13,
       "title": "Crimson Drift Part 1: SoA Pools, Msg/on & Wave Loop",
-      "summary": "Assemble the complete Blood 0.0.25 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
+      "summary": "Assemble the complete Blood 0.0.26 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
       "xp": 140,
       "quizCount": 2,
       "challengeTitle": "Prune defeated enemies in O(1) and return kill count",
@@ -1375,17 +1375,18 @@
       "xp": 110,
       "quizCount": 2,
       "challengeTitle": "Wire Up a WindowHost Entry Point",
-      "goal": "Complete `main` so it provides `ui.WindowHost`, launches a 400x260 `\"Notes\"` window with `ui.app.run`, and returns its `u8` exit status.",
-      "starterCode": "namespace notes_app\n\npub fn main() -> u8 {\n    // TODO: provide ui.WindowHost and call ui.app.run(\"Notes\", 400.0, 260.0, State {}, draw, on)\n    2\n}",
-      "solutionCode": "namespace notes_app\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Notes\", 400.0, 260.0, State {}, draw, on)\n    }\n}",
-      "cliCommand": "blood check && blood run notes_app.main",
+      "goal": "Complete `main` so it provides `ui.WindowHost`, launches a 400x260 `\"Notes\"` window using the `Msg`, `State`, `draw`, and `on` definitions in the file, and returns `ui.app.run`'s `u8` exit status. `package.blood` is preconfigured with `entry: \"notes_app.main\"` and the `ui`/`ui.app` deps (auto-locked on scaffold).",
+      "starterCode": "namespace notes_app\n\n// ui.app.run expects your own Msg enum, State struct, draw fn, and on fn.\n@derive(Copy, Eq)\npub enum Msg {\n    Noop\n}\n\n@derive(Copy)\npub struct State {}\n\npriv fn draw(_s: State, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n        v.label(\"Notes\")\n    }\n}\n\npriv fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        .Noop => ()\n    }\n}\n\npub fn main() -> u8 {\n    // TODO: wrap ui.app.run(\"Notes\", 400.0, 260.0, State {}, draw, on) inside provide { ui.WindowHost } { ... }\n    2\n}",
+      "solutionCode": "namespace notes_app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Noop\n}\n\n@derive(Copy)\npub struct State {}\n\npriv fn draw(_s: State, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n        v.label(\"Notes\")\n    }\n}\n\npriv fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        .Noop => ()\n    }\n}\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Notes\", 400.0, 260.0, State {}, draw, on)\n    }\n}",
+      "cliCommand": "blood pkg lock && blood check && blood run notes_app.main",
       "verifyHints": [
-        "Wrap `ui.app.run(...)` inside `provide { ui.WindowHost } { ... }`.",
-        "Ensure `package.blood` grants `allow_ffi: true` and `allow_callbacks: [\"blood_ui_live_relayout_cb\"]` on `ui`.",
-        "Return the `u8` status directly from `ui.app.run` without calling `std.os.exit`."
+        "Wrap `ui.app.run(\"Notes\", 400.0, 260.0, State {}, draw, on)` inside `provide { ui.WindowHost } { ... }`.",
+        "Keep your own `Msg`, `State`, `draw`, and `on` definitions in the file—`ui.app.run` expects them as arguments.",
+        "Ensure `package.blood` sets `entry: \"notes_app.main\"`, grants `allow_ffi: true` and `allow_callbacks: [\"blood_ui_live_relayout_cb\"]` on `ui`, and run `blood pkg lock` once before `rite check`."
       ],
       "packageName": "native_manifest_window",
       "moduleFile": "native_manifest_window.blood",
+      "packageBlood": "Package {\n    name: \"native_manifest_window\"\n    entry: \"notes_app.main\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n        Dep {\n            name: \"ui.app\"\n            source: .Blood\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "notes_app"
     },
     {
@@ -1399,16 +1400,17 @@
       "quizCount": 2,
       "challengeTitle": "Desktop Toggle & Reset Window",
       "goal": "Extend the starter `Prefs` app so `Msg` supports `Flip` and `Reset`, display the toggle count with `v.text`, and add a `v.button` that sends `Msg.Reset`.",
-      "starterCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n    // TODO: add Reset\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n    flips: u64 = 0\n}\n\nfn draw(s: Prefs, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n        ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        // TODO: render v.text for s.flips and v.button for Msg.Reset\n    }\n}\n\nfn on(mut s: Prefs, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Flip => {\n            s.checked = !s.checked\n            s.flips += 1\n        }\n    }\n}\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Prefs\", 360.0, 220.0, Prefs {}, draw, on)\n    }\n}",
-      "solutionCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n    Reset\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n    flips: u64 = 0\n}\n\nfn draw(s: Prefs, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 10.0 }) { mut v =>\n        ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        v.text(\"count\", \"Toggles: ${s.flips}\")\n        v.button(\"reset\", \"Reset\", Msg.Reset)\n    }\n}\n\nfn on(mut s: Prefs, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Flip => {\n            s.checked = !s.checked\n            s.flips += 1\n        }\n        Msg.Reset => {\n            s.checked = false\n            s.flips = 0\n        }\n    }\n}\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Prefs\", 360.0, 220.0, Prefs {}, draw, on)\n    }\n}",
-      "cliCommand": "blood check && blood run app.main",
+      "starterCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n    // TODO: add Reset\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n    flips: u64 = 0\n}\n\nfn draw(s: Prefs, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n        ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        // TODO: render v.text(\"count\", \"Toggles: ${s.flips}\", ui.StyleId.none()) and v.button(\"reset\", \"Reset\", Msg.Reset)\n    }\n}\n\nfn on(mut s: Prefs, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Flip => {\n            s.checked = !s.checked\n            s.flips += 1\n        }\n        // TODO: handle Msg.Reset by clearing s.checked and s.flips\n    }\n}\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Prefs\", 360.0, 220.0, Prefs {}, draw, on)\n    }\n}\n\nimpl ui.App<Msg> for Prefs {\n    fn draw(s: Prefs, mut v: ui.View<Msg>) { draw(s, mut v) }\n    fn on(mut s: Prefs, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s, move msg, mut cmds) }\n}\n\ntest \"flip, reset, count text, and reset button\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)\n    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }\n    let state = Prefs {}\n\n    ui.dispatch(mut w, mut state, Msg.Flip)\n    assert(state.checked)\n    assert(state.flips == 1)\n\n    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)\n    assert(sh.runs >= 3)\n    assert(sh.hits >= 2)\n\n    ui.dispatch(mut w, mut state, Msg.Reset)\n    assert(!state.checked)\n    assert(state.flips == 0)\n}",
+      "solutionCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n    Reset\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n    flips: u64 = 0\n}\n\nfn draw(s: Prefs, mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 10.0 }) { mut v =>\n        ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        v.text(\"count\", \"Toggles: ${s.flips}\", ui.StyleId.none())\n        v.button(\"reset\", \"Reset\", Msg.Reset)\n    }\n}\n\nfn on(mut s: Prefs, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Flip => {\n            s.checked = !s.checked\n            s.flips += 1\n        }\n        Msg.Reset => {\n            s.checked = false\n            s.flips = 0\n        }\n    }\n}\n\npub fn main() -> u8 {\n    provide { ui.WindowHost } {\n        ui.app.run(\"Prefs\", 360.0, 220.0, Prefs {}, draw, on)\n    }\n}\n\nimpl ui.App<Msg> for Prefs {\n    fn draw(s: Prefs, mut v: ui.View<Msg>) { draw(s, mut v) }\n    fn on(mut s: Prefs, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s, move msg, mut cmds) }\n}\n\ntest \"flip, reset, count text, and reset button\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)\n    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }\n    let state = Prefs {}\n\n    ui.dispatch(mut w, mut state, Msg.Flip)\n    assert(state.checked)\n    assert(state.flips == 1)\n\n    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)\n    assert(sh.runs >= 3)\n    assert(sh.hits >= 2)\n\n    ui.dispatch(mut w, mut state, Msg.Reset)\n    assert(!state.checked)\n    assert(state.flips == 0)\n}",
+      "cliCommand": "blood test && blood check && blood run app.main",
       "verifyHints": [
         "Add `Reset` to `pub enum Msg` and handle it in `match move msg`.",
-        "Use `v.text(\"count\", \"Toggles: ${s.flips}\")` and `v.button(\"reset\", \"Reset\", Msg.Reset)` inside `v.col`.",
+        "Use `v.text(\"count\", \"Toggles: ${s.flips}\", ui.StyleId.none())` and `v.button(\"reset\", \"Reset\", Msg.Reset)` inside `v.col`.",
         "Keep `provide { ui.WindowHost }` around `ui.app.run`."
       ],
       "packageName": "native_first_window",
       "moduleFile": "native_first_window.blood",
+      "packageBlood": "Package {\n    name: \"native_first_window\"\n    entry: \"app.main\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n        Dep {\n            name: \"ui.app\"\n            source: .Blood\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "app"
     },
     {
@@ -1420,18 +1422,19 @@
       "summary": "Compose balanced scene trees with defer-scoped trailing blocks, size containers with layout-only ui.Box, build nested keys with ui.key, and wire click targets with v.on_click.",
       "xp": 130,
       "quizCount": 2,
-      "challengeTitle": "Clickable Scroll Feed with Nested Keys",
-      "goal": "Build a `.Fill` `v.col` containing a `v.scroll` list with two rows keyed via `ui.key(\"item\").child(...)`, each wired with `v.on_click(Msg.Select)`.",
+      "challengeTitle": "Clickable Scroll Feed with Distinct Row Keys",
+      "goal": "Build a `.Fill` `v.col` containing a `v.scroll` list with two `v.row` entries keyed `\"item_one\"` and `\"item_two\"`, each wired with `v.on_click(Msg.Select)`.",
       "starterCode": "namespace feed_list\n\n@derive(Copy, Eq)\npub enum Msg {\n    Select\n}\n\npub fn draw(mut v: ui.View<Msg>) {\n    // TODO: v.col(\"root\", .Fill) -> v.scroll(\"items\", .Fill) -> two clickable v.row entries\n    let _ = v\n}",
-      "solutionCode": "namespace feed_list\n\n@derive(Copy, Eq)\npub enum Msg {\n    Select\n}\n\npub fn draw(mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0, h: .Fill }.with_pad_all(10.0)) { mut v =>\n        v.scroll(\"items\", ui.Box { gap: 6.0, h: .Fill }) { mut v =>\n            v.row(ui.key(\"item\").child(\"one\"), ui.Box { gap: 8.0 }) { mut v =>\n                v.text(\"lbl\", \"First entry\")\n                v.on_click(Msg.Select)\n            }\n            v.row(ui.key(\"item\").child(\"two\"), ui.Box { gap: 8.0 }) { mut v =>\n                v.text(\"lbl\", \"Second entry\")\n                v.on_click(Msg.Select)\n            }\n        }\n    }\n}",
+      "solutionCode": "namespace feed_list\n\n@derive(Copy, Eq)\npub enum Msg {\n    Select\n}\n\npub fn draw(mut v: ui.View<Msg>) {\n    v.col(\"root\", ui.Box { gap: 8.0, h: .Fill }.with_pad_all(10.0)) { mut v =>\n        v.scroll(\"items\", ui.Box { gap: 6.0, h: .Fill }) { mut v =>\n            v.row(\"item_one\", ui.Box { gap: 8.0 }) { mut v =>\n                v.label(\"First entry\")\n                v.on_click(Msg.Select)\n            }\n            v.row(\"item_two\", ui.Box { gap: 8.0 }) { mut v =>\n                v.label(\"Second entry\")\n                v.on_click(Msg.Select)\n            }\n        }\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
         "Set `h: .Fill` on both the outer `v.col` and inner `v.scroll`.",
-        "Use `ui.key(\"item\").child(\"one\")` and `ui.key(\"item\").child(\"two\")` for distinct row keys.",
+        "Pass distinct `str` keys `\"item_one\"` and `\"item_two\"` to `v.row`.",
         "Call `v.on_click(Msg.Select)` inside each `v.row` block."
       ],
       "packageName": "native_scoped_layout",
       "moduleFile": "native_scoped_layout.blood",
+      "packageBlood": "Package {\n    name: \"native_scoped_layout\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "feed_list"
     },
     {
@@ -1446,15 +1449,16 @@
       "challengeTitle": "Build a Token-Styled Status Strip",
       "goal": "Create a horizontal `v.row` card with an interned `ui.Style` (background, radius, and padding), a `ui.kit.switch`, and a `ui.kit.rolling_number` readout.",
       "starterCode": "namespace strip\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    active: bool = true\n    jobs: u64 = 42\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // TODO: intern a rounded dark ui.Style with padding\n    // TODO: render v.row with switch and rolling_number\n    let _ = s\n    let _ = v\n}",
-      "solutionCode": "namespace strip\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    active: bool = true\n    jobs: u64 = 42\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    let st = v.style(\n        ui.Style {}\n            .with_bg(0x181C22FF)\n            .with_radius(10.0)\n            .with_pad_all(12.0)\n    )\n    v.row(\"strip\", ui.Box { gap: 12.0, align: .Center, style: st }) { mut v =>\n        ui.kit.switch(mut v, \"active\", \"Workers\", s.active, Msg.Toggle, .Dark)\n        ui.kit.rolling_number(mut v, \"jobs\", s.jobs, .Dark)\n    }\n}",
+      "solutionCode": "namespace strip\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    active: bool = true\n    jobs: u64 = 42\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    let st = v.style(\n        ui.Style.plain()\n            .with_bg(ui.Color.from_rgb(0x181C22, 1.0))\n            .with_radius(10.0)\n            .with_pad_all(12.0)\n    )\n    let nt = ui.kit.NumberType.from_theme(.Dark, 20.0)\n    v.row(\"strip\", ui.Box { gap: 12.0, align: .Center, style: st }) { mut v =>\n        ui.kit.switch(mut v, \"active\", \"Workers\", s.active, Msg.Toggle, .Dark)\n        if (motion.Odometer.new(s.jobs, 3, 0.25) is .Some(odom)) {\n            ui.kit.rolling_number(mut v, \"jobs\", odom, nt)\n        }\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
-        "Chain `.with_bg(...)`, `.with_radius(...)`, and `.with_pad_all(...)` on `ui.Style {}`.",
+        "Chain `.with_bg(ui.Color.from_rgb(0x181C22, 1.0))`, `.with_radius(10.0)`, and `.with_pad_all(12.0)` on `ui.Style.plain()`.",
         "Intern the style with `v.style(...)` inside `draw` and pass `style:` into `ui.Box`.",
-        "Call `ui.kit.switch` and `ui.kit.rolling_number` inside the `{ mut v => ... }` block."
+        "Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>` in 0.0.26) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`."
       ],
       "packageName": "native_layout_styles",
       "moduleFile": "native_layout_styles.blood",
+      "packageBlood": "Package {\n    name: \"native_layout_styles\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n        Dep {\n            name: \"motion\"\n            source: .Blood\n        }\n    ]\n}\n",
       "namespace": "strip"
     },
     {
@@ -1467,17 +1471,18 @@
       "xp": 150,
       "quizCount": 2,
       "challengeTitle": "Command Palette Input & Shortcuts",
-      "goal": "Implement `draw` and `on` for a search box that binds `Escape` to `Msg.Close`, updates `s.query` through `v.field`, and focuses `\"query\"` on `Msg.Open`.",
+      "goal": "Implement `draw` and `on` for a search box that binds `.Escape` (with `ui.Mods {}`) to `Msg.Close`, updates `s.query` through `v.field`, and focuses `\"query\"` on `Msg.Open`.",
       "starterCode": "namespace search_box\n\n@derive(Eq)\npub enum Msg {\n    Open\n    Close\n    Query { text: str }\n}\n\npub struct State {\n    open: bool = false\n    query: str = \"\"\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // TODO: bind Escape to Msg.Close and render v.field(\"query\", ...)\n    let _ = s\n    let _ = v\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    // TODO: handle Open (focus ui.key(\"query\")), Close, and Query\n    let _ = s\n    let _ = msg\n    let _ = cmds\n}",
-      "solutionCode": "namespace search_box\n\n@derive(Eq)\npub enum Msg {\n    Open\n    Close\n    Query { text: str }\n}\n\npub struct State {\n    open: bool = false\n    query: str = \"\"\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"search\", ui.Box { gap: 6.0 }) { mut v =>\n        v.key(\"Escape\", .None, Msg.Close)\n        v.field(\"query\", \"Search\", s.query, ui.FieldSpec {}, { text =>\n            Msg.Query { text: text }\n        })\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Open => {\n            s.open = true\n            cmds.focus(ui.key(\"query\"))\n        }\n        Msg.Close => s.open = false\n        Msg.Query { text } => s.query = text\n    }\n}",
+      "solutionCode": "namespace search_box\n\n@derive(Eq)\npub enum Msg {\n    Open\n    Close\n    Query { text: str }\n}\n\npub struct State {\n    open: bool = false\n    query: str = \"\"\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"search\", ui.Box { gap: 6.0 }) { mut v =>\n        v.key(.Escape, ui.Mods {}, Msg.Close)\n        v.field(\"query\", \"Search\", s.query, ui.FieldSpec {}, { move text =>\n            Msg.Query { text: text }\n        })\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Open => {\n            s.open = true\n            cmds.focus(ui.key(\"query\"))\n        }\n        Msg.Close => s.open = false\n        Msg.Query { text } => s.query = text\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
         "Use `@derive(Eq)` (not `Copy`) on `Msg` because `Query` carries a `str`.",
-        "Bind `v.key(\"Escape\", .None, Msg.Close)` and pass `{ text => Msg.Query { text: text } }` to `v.field`.",
+        "Bind `v.key(.Escape, ui.Mods {}, Msg.Close)` and pass `{ move text => Msg.Query { text: text } }` to `v.field`.",
         "Call `cmds.focus(ui.key(\"query\"))` in the `Msg.Open` arm."
       ],
       "packageName": "native_cmds_inputs",
       "moduleFile": "native_cmds_inputs.blood",
+      "packageBlood": "Package {\n    name: \"native_cmds_inputs\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "search_box"
     },
     {
@@ -1486,21 +1491,22 @@
       "moduleTitle": "Desktop UI with pkg/ui",
       "order": 6,
       "title": "v.spring, Transitions & Motion Preferences",
-      "summary": "Drive smooth physical motion declaratively with v.spring and style transitions, kick off animation with cmds.animate(), and respect user accessibility via w.prefer.",
+      "summary": "Drive smooth physical motion declaratively with v.spring and motion tokens (motion.SNAP, motion.SETTLE), trigger property animations with cmds.animate, and respect user accessibility via w.prefer.",
       "xp": 140,
       "quizCount": 2,
       "challengeTitle": "Expandable Spring Drawer",
-      "goal": "Write a `draw` and `on` pair for a drawer whose height springs between `64.0` and `240.0` using `v.spring(\"drawer_h\", target, .Snappy)` and triggers `cmds.animate()` on `Msg.Toggle`.",
-      "starterCode": "namespace drawer\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    expanded: bool = false\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // TODO: spring height between 240.0 and 64.0 and render a Toggle button\n    let _ = s\n    let _ = v\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    // TODO: toggle s.expanded and call cmds.animate()\n    let _ = s\n    let _ = msg\n    let _ = cmds\n}",
-      "solutionCode": "namespace drawer\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    expanded: bool = false\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    let target = if s.expanded { 240.0 } else { 64.0 }\n    let height = v.spring(\"drawer_h\", target, .Snappy)\n    v.col(\"drawer\", ui.Box { h: .Fixed(height), gap: 8.0 }) { mut v =>\n        v.button(\"toggle\", \"Toggle Drawer\", Msg.Toggle)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Toggle => {\n            s.expanded = !s.expanded\n            cmds.animate()\n        }\n    }\n}",
+      "goal": "Write a `draw` and `on` pair for a drawer whose height springs between `64.0` and `240.0` using `v.spring(\"drawer_h\", target, motion.SNAP)` and calls `cmds.animate(ui.key(\"drawer\"), .Height, target, motion.SNAP)` on `Msg.Toggle`.",
+      "starterCode": "namespace drawer\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    expanded: bool = false\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // TODO: spring height between 240.0 and 64.0 and render a Toggle button\n    let _ = s\n    let _ = v\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    // TODO: toggle s.expanded and call cmds.animate(ui.key(\"drawer\"), .Height, target, motion.SNAP)\n    let _ = s\n    let _ = msg\n    let _ = cmds\n}",
+      "solutionCode": "namespace drawer\n\n@derive(Copy, Eq)\npub enum Msg {\n    Toggle\n}\n\n@derive(Copy)\npub struct State {\n    expanded: bool = false\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    let target = if s.expanded { 240.0 } else { 64.0 }\n    let height = v.spring(\"drawer_h\", target, motion.SNAP)\n    v.col(\"drawer\", ui.Box { h: .Fixed(height), gap: 8.0 }) { mut v =>\n        v.button(\"toggle\", \"Toggle Drawer\", Msg.Toggle)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Toggle => {\n            s.expanded = !s.expanded\n            let target = if s.expanded { 240.0 } else { 64.0 }\n            cmds.animate(ui.key(\"drawer\"), .Height, target, motion.SNAP)\n        }\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
-        "Compute `let target = if s.expanded { 240.0 } else { 64.0 }` and pass it to `v.spring(\"drawer_h\", target, .Snappy)`.",
+        "Compute `let target = if s.expanded { 240.0 } else { 64.0 }` and pass it to `v.spring(\"drawer_h\", target, motion.SNAP)`.",
         "Use `h: .Fixed(height)` on the `v.col` box.",
-        "Call `cmds.animate()` after flipping `s.expanded` in `on`."
+        "Call `cmds.animate(ui.key(\"drawer\"), .Height, target, motion.SNAP)` after flipping `s.expanded` in `on`."
       ],
       "packageName": "native_springs_motion",
       "moduleFile": "native_springs_motion.blood",
+      "packageBlood": "Package {\n    name: \"native_springs_motion\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n        Dep {\n            name: \"motion\"\n            source: .Blood\n        }\n    ]\n}\n",
       "namespace": "drawer"
     },
     {
@@ -1513,17 +1519,18 @@
       "xp": 150,
       "quizCount": 2,
       "challengeTitle": "Two-Window Runner with Inspector Status",
-      "goal": "Write a `run_workspace` helper that opens `ui.app.Runner.open<WinId, Msg>()`, guards it with `defer r.close()`, loops on `r.next`, and sends a notification via `desktop.notify`.",
-      "starterCode": "namespace workspace\n\n@derive(Copy, Eq, Hash)\npub enum WinId {\n    Editor\n    Preview\n}\n\n@derive(Copy, Eq)\npub enum Msg {\n    Saved\n}\n\n@derive(Copy)\npub struct State {\n    saves: u64 = 0\n}\n\npub fn run_workspace(shell: ui.Shell, desktop: ui.desktop.Host) -> u8 {\n    // TODO: open Runner<WinId, Msg>, defer r.close(), loop until r.next returns false\n    let _ = shell\n    let _ = desktop\n    0\n}\n\nfn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {\n    match id {\n        .Editor => v.button(\"save\", \"Save\", Msg.Saved)\n        .Preview => v.text(\"saves\", \"Saves: ${s.saves}\")\n    }\n}",
-      "solutionCode": "namespace workspace\n\n@derive(Copy, Eq, Hash)\npub enum WinId {\n    Editor\n    Preview\n}\n\n@derive(Copy, Eq)\npub enum Msg {\n    Saved\n}\n\n@derive(Copy)\npub struct State {\n    saves: u64 = 0\n}\n\npub fn run_workspace(shell: ui.Shell, desktop: ui.desktop.Host) -> u8 {\n    let r = ui.app.Runner.open<WinId, Msg>()\n    defer r.close()\n\n    let state = State {}\n    loop {\n        let alive = r.next(mut state, shell, draw_win, { mut s, move msg, mut _cmds =>\n            match move msg {\n                Msg.Saved => {\n                    s.saves += 1\n                    desktop.notify(\"Saved\", \"Document updated\")\n                }\n            }\n        })\n        if !alive {\n            break\n        }\n    }\n    0\n}\n\nfn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {\n    match id {\n        .Editor => v.button(\"save\", \"Save\", Msg.Saved)\n        .Preview => v.text(\"saves\", \"Saves: ${s.saves}\")\n    }\n}",
+      "goal": "Write `run_workspace` to open `ui.app.Runner.open<WinId, Msg>()`, guard it with `defer r.close()`, loop on `r.next(mut state, configure_windows, draw_win, on_msg)`, and call `ui.desktop.notify(...)` when `state.notify_pending` is set.",
+      "starterCode": "namespace workspace\n\n@derive(Copy, Eq, Hash)\npub enum WinId {\n    Editor\n    Preview\n}\n\n@derive(Copy, Eq)\npub enum Msg {\n    Saved\n}\n\n@derive(Copy)\npub struct State {\n    saves: u64 = 0\n    notify_pending: bool = false\n}\n\nfn configure_windows(_s: State, mut sh: ui.app.Shell<WinId, Msg>) {\n    sh.window(.Editor, \"Editor\", 480.0, 320.0)\n    sh.window(.Preview, \"Preview\", 320.0, 240.0)\n}\n\nfn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {\n    match id {\n        .Editor => v.button(\"save\", \"Save\", Msg.Saved)\n        .Preview => v.text(\"saves\", \"Saves: ${s.saves}\", ui.StyleId.none())\n    }\n}\n\nfn on_msg(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Saved => {\n            s.saves += 1\n            s.notify_pending = true\n        }\n    }\n}\n\npub fn run_workspace() -> u8 needs { ui.WindowHost, ui.desktop.Host } {\n    // TODO: open Runner<WinId, Msg>, defer r.close(), loop on r.next, and notify via ui.desktop.notify\n    0\n}",
+      "solutionCode": "namespace workspace\n\n@derive(Copy, Eq, Hash)\npub enum WinId {\n    Editor\n    Preview\n}\n\n@derive(Copy, Eq)\npub enum Msg {\n    Saved\n}\n\n@derive(Copy)\npub struct State {\n    saves: u64 = 0\n    notify_pending: bool = false\n}\n\nfn configure_windows(_s: State, mut sh: ui.app.Shell<WinId, Msg>) {\n    sh.window(.Editor, \"Editor\", 480.0, 320.0)\n    sh.window(.Preview, \"Preview\", 320.0, 240.0)\n}\n\nfn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {\n    match id {\n        .Editor => v.button(\"save\", \"Save\", Msg.Saved)\n        .Preview => v.text(\"saves\", \"Saves: ${s.saves}\", ui.StyleId.none())\n    }\n}\n\nfn on_msg(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Saved => {\n            s.saves += 1\n            s.notify_pending = true\n        }\n    }\n}\n\npub fn run_workspace() -> u8 needs { ui.WindowHost, ui.desktop.Host } {\n    let r = ui.app.Runner.open<WinId, Msg>()\n    defer r.close()\n\n    let state = State {}\n    loop {\n        let alive = r.next(mut state, configure_windows, draw_win, on_msg)\n        if state.notify_pending {\n            state.notify_pending = false\n            let note = ui.desktop.Notification {\n                title: \"Saved\"\n                body: \"Document updated\"\n                subtitle: .None\n                identifier: .None\n            }\n            let _ = try ui.desktop.notify(note)\n        }\n        if !alive {\n            break\n        }\n    }\n    0\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
         "Call `defer r.close()` immediately after `ui.app.Runner.open<WinId, Msg>()`.",
-        "Break out of `loop` when `r.next(...)` returns `false`.",
-        "Trigger `desktop.notify(...)` inside the `Msg.Saved` match arm."
+        "Break out of `loop` when `r.next(mut state, configure_windows, draw_win, on_msg)` returns `false`.",
+        "Call `ui.desktop.notify(ui.desktop.Notification { title: \"Saved\", body: \"Document updated\", subtitle: .None, identifier: .None })` after `r.next` when `state.notify_pending` is true."
       ],
       "packageName": "native_multiwindow_runner",
       "moduleFile": "native_multiwindow_runner.blood",
+      "packageBlood": "Package {\n    name: \"native_multiwindow_runner\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n        Dep {\n            name: \"ui.app\"\n            source: .Blood\n            allow_ffi: true\n        }\n        Dep {\n            name: \"ui.desktop\"\n            source: .Blood\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "workspace"
     },
     {
@@ -1531,22 +1538,23 @@
       "track": "native",
       "moduleTitle": "Multi-Window, Background & Terminal",
       "order": 8,
-      "title": "Background Tasks with scope/fork & ui.inbox",
-      "summary": "Keep scrolling and live resize smooth by running I/O in structured scope/fork workers, joining linear Task handles cleanly, and delivering results onto the UI thread via ui.inbox.",
+      "title": "Background Tasks with scope/fork & Channel",
+      "summary": "Keep scrolling and live resize smooth by running I/O in structured scope/fork workers, joining linear Task handles cleanly, and delivering results back to the UI thread via std.sync.Channel.",
       "xp": 160,
       "quizCount": 2,
-      "challengeTitle": "Deterministic Background Loader",
-      "goal": "Structure a `scope` that spawns a named `fetch_title` task via `fork`, sends `Msg.Loaded` through `ui.inbox.Sender<Msg>`, guards `Runner` with `defer r.close()`, and joins the linear `Task` with `Task.join_ok(move task)`.",
-      "starterCode": "namespace loader\n\n@derive(Copy, Eq, Hash)\npub enum WinId { Main }\n\n@derive(Eq)\npub enum Msg {\n    Loaded { title: str }\n}\n\nfn fetch_title(tx: ui.inbox.Sender<Msg>) {\n    // TODO: send Msg.Loaded { title: \"Blood Native\" }\n    let _ = tx\n}\n\npub fn start(tx: ui.inbox.Sender<Msg>) needs { std.tasks.Tasks } {\n    let r = ui.app.Runner.open<WinId, Msg>()\n    // TODO: defer r.close(), fork fetch_title inside scope, and join with Task.join_ok\n    let _ = tx\n    let _ = r\n}",
-      "solutionCode": "namespace loader\n\n@derive(Copy, Eq, Hash)\npub enum WinId { Main }\n\n@derive(Eq)\npub enum Msg {\n    Loaded { title: str }\n}\n\nfn fetch_title(tx: ui.inbox.Sender<Msg>) {\n    tx.send(Msg.Loaded { title: \"Blood Native\" })\n}\n\npub fn start(tx: ui.inbox.Sender<Msg>) needs { std.tasks.Tasks } {\n    let r = ui.app.Runner.open<WinId, Msg>()\n    defer r.close()\n    scope {\n        let task = fork { fetch_title(tx) }\n        let _ = Task.join_ok(move task)\n    }\n}",
+      "challengeTitle": "Deterministic Background Job with Channel",
+      "goal": "Create a bounded `std.sync.Channel<JobResult>`, spawn a named `send_job_result` worker inside `scope` via `fork`, join it with `std.tasks.Task.join_ok(move task)`, close/drain the channel with `try_recv()`, and release the linear handle.",
+      "starterCode": "namespace loader\n\n@derive(Copy, Eq)\npub struct JobResult {\n    tag: u32\n    payload_id: u64\n}\n\nfn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {\n    // TODO: acquire ch.sink(), try_send JobResult, and release the sink\n    let _ = ch\n    let _ = tag\n    let _ = payload_id\n}\n\npub fn start_and_drain() -> Vec<JobResult> needs { std.tasks.Tasks } {\n    let ch = std.sync.Channel.new<JobResult>(16)\n    let out: Vec<JobResult> = []\n    // TODO: scope/fork send_job_result(ch, 1, 42), join_ok, close, drain with try_recv, release ch\n    std.sync.Channel.release(move ch)\n    out\n}\n\ntest \"delivers background job result through Channel\" {\n    let results = provide { std.tasks.Tasks.Deterministic } {\n        start_and_drain()\n    }\n    assert results.len() == 1\n    assert results[0].tag == 1\n    assert results[0].payload_id == 42\n}",
+      "solutionCode": "namespace loader\n\n@derive(Copy, Eq)\npub struct JobResult {\n    tag: u32\n    payload_id: u64\n}\n\nfn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {\n    let sink = ch.sink()\n    let _ = sink.try_send(JobResult { tag: tag, payload_id: payload_id })\n    std.sync.Sink.release(move sink)\n}\n\npub fn start_and_drain() -> Vec<JobResult> needs { std.tasks.Tasks } {\n    let ch = std.sync.Channel.new<JobResult>(16)\n    let out: Vec<JobResult> = []\n\n    scope {\n        let task = fork { send_job_result(ch, 1, 42) }\n        std.tasks.Task.join_ok(move task)\n    }\n\n    std.sync.Channel.close(ch)\n    while (ch.try_recv() is .Ok(item)) {\n        out.push(item)\n    }\n    std.sync.Channel.release(move ch)\n    out\n}\n\ntest \"delivers background job result through Channel\" {\n    let results = provide { std.tasks.Tasks.Deterministic } {\n        start_and_drain()\n    }\n    assert results.len() == 1\n    assert results[0].tag == 1\n    assert results[0].payload_id == 42\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
-        "Call `defer r.close()` immediately after `ui.app.Runner.open<WinId, Msg>()`.",
-        "Call the named `fetch_title` function inside `fork { ... }` instead of an inline closure.",
-        "Consume the linear `Task` handle with `Task.join_ok(move task)` before `scope` ends."
+        "Borrow `ch` into `fork { send_job_result(ch, 1, 42) }` — non-Copy handles like `Sink` cannot be moved directly into a `fork` capture.",
+        "Inside `send_job_result`, call `let sink = ch.sink()`, `sink.try_send(...)`, and `std.sync.Sink.release(move sink)`.",
+        "After `scope`, call `std.sync.Channel.close(ch)`, loop `while (ch.try_recv() is .Ok(item))`, and consume `ch` with `std.sync.Channel.release(move ch)`."
       ],
       "packageName": "native_bg_inbox",
       "moduleFile": "native_bg_inbox.blood",
+      "packageBlood": "Package {\n    name: \"native_bg_channel\"\n}\n",
       "namespace": "loader"
     },
     {
@@ -1559,17 +1567,18 @@
       "xp": 150,
       "quizCount": 2,
       "challengeTitle": "TUI Toolbar with Truncated Path",
-      "goal": "Write a `draw` function taking `mut v: tui.View<Msg>` that fits `s.path` to 24 cells with `ui.tokens.fit(..., .Middle)` and renders `\"clear\"` and `\"quit\"` buttons wired with `v.on_click`.",
+      "goal": "Write a `draw` function taking `mut v: tui.View<Msg>` that fits `s.path` to 24 cells with `ui.tokens.fit(..., .Middle)` and renders `\"clear\"` and `\"quit\"` buttons with `v.button(key, label, msg)`.",
       "starterCode": "namespace toolbar_tui\n\n@derive(Copy, Eq)\npub enum Msg {\n    Clear\n    Quit\n}\n\npub struct State {\n    path: str = \"/var/log/blood/service.log\"\n}\n\npub fn draw(s: State, mut v: tui.View<Msg>) {\n    // TODO: v.row with ui.tokens.fit(s.path, 24, .Middle), v.text, and two v.button controls\n    let _ = s\n    let _ = v\n}",
-      "solutionCode": "namespace toolbar_tui\n\n@derive(Copy, Eq)\npub enum Msg {\n    Clear\n    Quit\n}\n\npub struct State {\n    path: str = \"/var/log/blood/service.log\"\n}\n\npub fn draw(s: State, mut v: tui.View<Msg>) {\n    v.row(tui.Box { gap: 2 }) { mut v =>\n        let label = ui.tokens.fit(s.path, 24, .Middle)\n        v.text(label)\n        v.button(\"clear\", \"Clear\") { mut v =>\n            v.on_click(Msg.Clear)\n        }\n        v.button(\"quit\", \"Quit\") { mut v =>\n            v.on_click(Msg.Quit)\n        }\n    }\n}",
+      "solutionCode": "namespace toolbar_tui\n\n@derive(Copy, Eq)\npub enum Msg {\n    Clear\n    Quit\n}\n\npub struct State {\n    path: str = \"/var/log/blood/service.log\"\n}\n\npub fn draw(s: State, mut v: tui.View<Msg>) {\n    v.row(tui.Box { gap: 2 }) { mut v =>\n        let label = ui.tokens.fit(s.path, 24, .Middle)\n        v.text(label)\n        v.button(\"clear\", \"Clear\", Msg.Clear)\n        v.button(\"quit\", \"Quit\", Msg.Quit)\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
-        "Use `mut v: tui.View<Msg>` and `{ mut v => ... }` on `v.row` and both `v.button` blocks.",
+        "Use `mut v: tui.View<Msg>` and `{ mut v => ... }` on `v.row`.",
         "Truncate `s.path` with `ui.tokens.fit(s.path, 24, .Middle)` before calling `v.text`.",
-        "Pass explicit keys `\"clear\"` and `\"quit\"` to `v.button` and call `v.on_click(...)`."
+        "Pass explicit keys `\"clear\"` and `\"quit\"` and messages `Msg.Clear` and `Msg.Quit` directly to `v.button`."
       ],
       "packageName": "native_tui_basics",
       "moduleFile": "native_tui_basics.blood",
+      "packageBlood": "Package {\n    name: \"native_tui_basics\"\n    deps: [\n        Dep {\n            name: \"tui\"\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n        Dep {\n            name: \"ui.tokens\"\n            source: .Blood\n        }\n    ]\n    grants: [\n        Grant {\n            via: [\"tui\", \"terminal\"]\n            caps: [.Env]\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "toolbar_tui"
     },
     {
@@ -1582,17 +1591,18 @@
       "xp": 160,
       "quizCount": 2,
       "challengeTitle": "Safe Virtualized Row List",
-      "goal": "Render a `tui.VList` slice inside `v.scroll` using `mut v: tui.View<u8>`, `visible_range(20, 2)`, `vr.offset_y - vr.first_y`, `lines.get_view(i)`, `terminal.sanitize`, and `v.text_untrusted`.",
+      "goal": "Render a `tui.VList` slice inside `v.scroll(\"rows\", tui.Scroll { offset_y: dy })` using `mut v: tui.View<u8>`, `visible_range(20, 2)`, `lines.get_cloned(i)`, `terminal.sanitize`, and `v.text_untrusted`.",
       "starterCode": "namespace log_list\n\npub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {\n    // TODO: compute visible_range(20, 2)\n    // TODO: mount v.scroll with offset vr.offset_y - vr.first_y\n    // TODO: sanitize and render each visible line with v.text_untrusted\n    let _ = rows\n    let _ = lines\n    let _ = v\n}",
-      "solutionCode": "namespace log_list\n\npub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {\n    let vr = rows.visible_range(20, 2)\n    v.scroll(\"rows\", vr.offset_y - vr.first_y) { mut v =>\n        for i in vr.first..vr.end {\n            if lines.get_view(i) is .Some(line) {\n                let safe = terminal.sanitize(line)\n                v.text_untrusted(safe)\n            }\n        }\n    }\n}",
+      "solutionCode": "namespace log_list\n\npub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {\n    let vr = rows.visible_range(20, 2)\n    let dy = if vr.offset_y > vr.first_y { (vr.offset_y - vr.first_y).to_u32() } else { 0 }\n    v.scroll(\"rows\", tui.Scroll { offset_y: dy }) { mut v =>\n        for i in vr.first..vr.end {\n            if lines.get_cloned(i) is .Some(line) {\n                let safe = terminal.sanitize(line)\n                v.text_untrusted(safe)\n            }\n        }\n    }\n}",
       "cliCommand": "blood check && blood test",
       "verifyHints": [
         "Use `mut v: tui.View<u8>` and `{ mut v => ... }` for the `v.scroll` closure.",
-        "Call `rows.visible_range(20, 2)` and pass `vr.offset_y - vr.first_y` to `v.scroll`.",
-        "Borrow each line with `lines.get_view(i)`, sanitize with `terminal.sanitize`, and render with `v.text_untrusted`."
+        "Call `rows.visible_range(20, 2)` and pass `tui.Scroll { offset_y: dy }` to `v.scroll`.",
+        "Clone each line with `lines.get_cloned(i)`, sanitize with `terminal.sanitize`, and render with `v.text_untrusted`."
       ],
       "packageName": "native_tui_vlist_terminal",
       "moduleFile": "native_tui_vlist_terminal.blood",
+      "packageBlood": "Package {\n    name: \"native_tui_vlist_terminal\"\n    deps: [\n        Dep {\n            name: \"tui\"\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n        Dep {\n            name: \"terminal\"\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "log_list"
     },
     {
@@ -1601,21 +1611,22 @@
       "moduleTitle": "Testing & Shipping",
       "order": 11,
       "title": "Headless FakeShell & Zero-Alloc Frame Checks",
-      "summary": "Test full pkg/ui apps on headless CI without a GPU using FakeShell, Window.headless, and OutlineText, and prove zero steady-state heap allocations with std.perf.heap_allocs().",
+      "summary": "Test full pkg/ui apps on headless CI without a GPU using FakeShell, ui.Scene.open, and OutlineText, and prove zero steady-state heap allocations with std.perf.heap_allocs().",
       "xp": 170,
       "quizCount": 2,
       "challengeTitle": "Headless Zero-Alloc Regression Test",
-      "goal": "Write a `test` block that creates `ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}`, dispatches `Msg.Flip` via `ui.dispatch`, warms twice with `w.invalidate()`, and asserts `std.perf.heap_allocs() == before`.",
-      "starterCode": "namespace app\n\ntest \"flip and steady-state zero alloc\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Window.headless(.Dark)\n    let text = ui.OutlineText {}\n    let app = ui.App.new(Prefs {}, draw, on)\n\n    // TODO: dispatch Msg.Flip, assert app.state.checked\n    // TODO: warm twice with w.invalidate()\n    // TODO: assert std.perf.heap_allocs() delta is 0\n    let _ = sh\n    let _ = w\n    let _ = text\n    let _ = app\n}",
-      "solutionCode": "namespace app\n\ntest \"flip and steady-state zero alloc\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Window.headless(.Dark)\n    let text = ui.OutlineText {}\n    let app = ui.App.new(Prefs {}, draw, on)\n\n    ui.dispatch(mut w, mut app, Msg.Flip)\n    assert(app.state.checked)\n\n    w.render_with(mut sh, text, mut app)\n    w.invalidate()\n    w.render_with(mut sh, text, mut app)\n    w.invalidate()\n\n    let before = std.perf.heap_allocs()\n    w.render_with(mut sh, text, mut app)\n    assert(std.perf.heap_allocs() == before)\n}",
+      "goal": "Complete the `test` block using `ui.FakeShell {}`, `ui.Scene.open<Msg>(256, 360.0, 220.0)`, and `ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }` to dispatch `Msg.Flip`, warm twice with `w.invalidate()`, and assert `std.perf.heap_allocs() == before`.",
+      "starterCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n}\n\nimpl ui.App<Msg> for Prefs {\n    fn draw(s: Prefs, mut v: ui.View<Msg>) {\n        v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n            ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        }\n    }\n\n    fn on(mut s: Prefs, msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n        match msg {\n            .Flip => s.checked = !s.checked\n        }\n    }\n}\n\ntest \"flip and steady-state zero alloc\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)\n    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }\n    let state = Prefs {}\n\n    // TODO: dispatch Msg.Flip, assert state.checked\n    // TODO: warm twice with ui.Scene.step_outline + w.invalidate()\n    // TODO: assert std.perf.heap_allocs() delta is 0\n    let _ = sh\n    let _ = w\n    let _ = text\n    let _ = state\n}",
+      "solutionCode": "namespace app\n\n@derive(Copy, Eq)\npub enum Msg {\n    Flip\n}\n\n@derive(Copy)\npub struct Prefs {\n    checked: bool = false\n}\n\nimpl ui.App<Msg> for Prefs {\n    fn draw(s: Prefs, mut v: ui.View<Msg>) {\n        v.col(\"root\", ui.Box { gap: 8.0 }) { mut v =>\n            ui.kit.switch(mut v, \"toggle\", \"Notifications\", s.checked, Msg.Flip, .Dark)\n        }\n    }\n\n    fn on(mut s: Prefs, msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n        match msg {\n            .Flip => s.checked = !s.checked\n        }\n    }\n}\n\ntest \"flip and steady-state zero alloc\" {\n    let sh = ui.FakeShell {}\n    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)\n    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }\n    let state = Prefs {}\n\n    ui.dispatch(mut w, mut state, Msg.Flip)\n    assert(state.checked)\n\n    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)\n    w.invalidate()\n    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)\n    w.invalidate()\n\n    let before = std.perf.heap_allocs()\n    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)\n    assert(std.perf.heap_allocs() == before)\n}",
       "cliCommand": "blood test -k \"steady-state\"",
       "verifyHints": [
-        "Use `ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}`.",
-        "Call `ui.dispatch(mut w, mut app, Msg.Flip)` and assert `app.state.checked`.",
-        "Warm twice, call `w.invalidate()`, and assert `std.perf.heap_allocs() == before`."
+        "Use `ui.FakeShell {}`, `ui.Scene.open<Msg>(256, 360.0, 220.0)`, and `ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }`.",
+        "Call `ui.dispatch(mut w, mut state, Msg.Flip)` and assert `state.checked`.",
+        "Warm twice with `ui.Scene.step_outline` + `w.invalidate()`, and assert `std.perf.heap_allocs() == before`."
       ],
       "packageName": "native_headless_zero_alloc",
       "moduleFile": "native_headless_zero_alloc.blood",
+      "packageBlood": "Package {\n    name: \"native_headless_zero_alloc\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "app"
     },
     {
@@ -1628,17 +1639,18 @@
       "xp": 170,
       "quizCount": 2,
       "challengeTitle": "Portable ui.App<Msg> Factory & Dispatch Test",
-      "goal": "Write a platform-free `make_app()` factory and a headless `test` that dispatches `Msg.Increment` twice via `ui.dispatch` and asserts `app.state.value == 2`.",
-      "starterCode": "namespace portable\n\n@derive(Copy, Eq)\npub enum Msg {\n    Increment\n}\n\n@derive(Copy)\npub struct Counter {\n    value: u64 = 0\n}\n\nfn draw(s: Counter, mut v: ui.View<Msg>) {\n    v.text(\"val\", \"Count: ${s.value}\")\n}\n\nfn on(mut s: Counter, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Increment => s.value += 1\n    }\n}\n\npub fn make_app() -> ui.App<Msg> {\n    // TODO: return ui.App.new(Counter {}, draw, on)\n    ui.App.new(Counter {}, draw, on)\n}\n\ntest \"portable dispatch increments twice\" {\n    // TODO: create ui.Window.headless(.Dark) and make_app(), dispatch Msg.Increment twice, assert value == 2\n}",
-      "solutionCode": "namespace portable\n\n@derive(Copy, Eq)\npub enum Msg {\n    Increment\n}\n\n@derive(Copy)\npub struct Counter {\n    value: u64 = 0\n}\n\nfn draw(s: Counter, mut v: ui.View<Msg>) {\n    v.text(\"val\", \"Count: ${s.value}\")\n}\n\nfn on(mut s: Counter, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Increment => s.value += 1\n    }\n}\n\npub fn make_app() -> ui.App<Msg> {\n    ui.App.new(Counter {}, draw, on)\n}\n\ntest \"portable dispatch increments twice\" {\n    let w = ui.Window.headless(.Dark)\n    let app = make_app()\n    ui.dispatch(mut w, mut app, Msg.Increment)\n    ui.dispatch(mut w, mut app, Msg.Increment)\n    assert(app.state.value == 2)\n}",
+      "goal": "Implement `ui.App<Msg>` for `Counter`, return `Counter {}` from `make_app()`, and write a headless `test` that dispatches `Msg.Increment` twice via `ui.dispatch` and asserts `app.value == 2`.",
+      "starterCode": "namespace portable\n\n@derive(Copy, Eq)\npub enum Msg {\n    Increment\n}\n\n@derive(Copy)\npub struct Counter {\n    value: u64 = 0\n}\n\nimpl ui.App<Msg> for Counter {\n    fn draw(s: Counter, mut v: ui.View<Msg>) {\n        v.text(\"val\", \"Count: ${s.value}\", ui.StyleId.none())\n    }\n\n    fn on(mut s: Counter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n        match msg {\n            .Increment => s.value += 1\n        }\n    }\n}\n\npub fn make_app() -> Counter {\n    Counter {}\n}\n\ntest \"portable dispatch increments twice\" {\n    // TODO: create ui.Scene.open<Msg>(256, 320.0, 200.0) and make_app(), dispatch Msg.Increment twice, assert app.value == 2\n}",
+      "solutionCode": "namespace portable\n\n@derive(Copy, Eq)\npub enum Msg {\n    Increment\n}\n\n@derive(Copy)\npub struct Counter {\n    value: u64 = 0\n}\n\nimpl ui.App<Msg> for Counter {\n    fn draw(s: Counter, mut v: ui.View<Msg>) {\n        v.text(\"val\", \"Count: ${s.value}\", ui.StyleId.none())\n    }\n\n    fn on(mut s: Counter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n        match msg {\n            .Increment => s.value += 1\n        }\n    }\n}\n\npub fn make_app() -> Counter {\n    Counter {}\n}\n\ntest \"portable dispatch increments twice\" {\n    let w = ui.Scene.open<Msg>(256, 320.0, 200.0)\n    let app = make_app()\n    ui.dispatch(mut w, mut app, Msg.Increment)\n    ui.dispatch(mut w, mut app, Msg.Increment)\n    assert(app.value == 2)\n}",
       "cliCommand": "blood test -k \"portable dispatch\" && blood check",
       "verifyHints": [
-        "Return `ui.App.new(Counter {}, draw, on)` from `make_app()`.",
-        "Create a headless window with `ui.Window.headless(.Dark)`.",
-        "Call `ui.dispatch(mut w, mut app, Msg.Increment)` twice and assert `app.state.value == 2`."
+        "Return `Counter {}` from `make_app()`.",
+        "Create a headless scene with `ui.Scene.open<Msg>(256, 320.0, 200.0)`.",
+        "Call `ui.dispatch(mut w, mut app, Msg.Increment)` twice and assert `app.value == 2`."
       ],
       "packageName": "native_cross_platform_ship",
       "moduleFile": "native_cross_platform_ship.blood",
+      "packageBlood": "Package {\n    name: \"native_cross_platform_ship\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "portable"
     },
     {

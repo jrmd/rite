@@ -186,11 +186,20 @@ pub fn verify_project_dir_with(blood_bin: str, dir: str) -> (bool, Vec<StepResul
     (all_ok, steps, log, total)
 }
 
+pub fn lock_project_dir(blood_bin: str, dir: str) -> (bool, str) needs { std.sys.Process, std.sys.Clock } {
+    let (step, out) = run_step(blood_bin, dir, "lock", ["pkg", "lock"], false)
+    if step.ok {
+        (true, "")
+    } else {
+        (false, trim_to(out, 1200))
+    }
+}
+
 pub fn verify_project_dir(dir: str) -> (bool, Vec<StepResult>, str, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     verify_project_dir_with(find_blood_bin(), dir)
 }
 
-pub fn verify_snippet_temp(blood_bin: str, code: str) -> VerifySnippetResp needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } {
+pub fn verify_snippet_temp(blood_bin: str, code: str, pkg_blood: str) -> VerifySnippetResp needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } {
     if code.len() == 0 || code.len() > 65_536 {
         return VerifySnippetResp {
             ok: false,
@@ -204,9 +213,14 @@ pub fn verify_snippet_temp(blood_bin: str, code: str) -> VerifySnippetResp needs
     let tmp = "/tmp/rite-snippet-"
     tmp.push(hex_of_bytes(r))
     let src_dir = std.path.join(tmp, "src")
+    let pkg_text = if pkg_blood.len() > 0 {
+        pkg_blood.clone()
+    } else {
+        "Package { name: \"snippet\" }\n"
+    }
     let prep_ok = try {
         std.sys.Fs.make_dir_all(src_dir)?
-        std.sys.Fs.write_atomic(std.path.join(tmp, "package.blood"), "Package { name: \"snippet\" }\n")?
+        std.sys.Fs.write_atomic(std.path.join(tmp, "package.blood"), pkg_text)?
         std.sys.Fs.write_atomic(std.path.join(src_dir, "main.blood"), code)?
         true
     } catch {
@@ -220,6 +234,24 @@ pub fn verify_snippet_temp(blood_bin: str, code: str) -> VerifySnippetResp needs
             steps: [],
             output: "Could not create temp directory for compilation.",
             durationMs: 0,
+        }
+    }
+    if pkg_blood.contains("deps:") {
+        let (lock_step, lock_out) = run_step(blood_bin, tmp, "lock", ["pkg", "lock"], false)
+        if !lock_step.ok {
+            let log: str = "$ blood pkg lock\n"
+            log.push(trim_to(lock_out, 2000))
+            let ms = lock_step.durationMs
+            let steps: Vec<StepResult> = []
+            steps.push(move lock_step)
+            try { std.sys.Fs.remove_tree(tmp)? } catch { _ => () }
+            return VerifySnippetResp {
+                ok: true,
+                passed: false,
+                steps,
+                output: log,
+                durationMs: ms,
+            }
         }
     }
     let (passed, steps, output, duration_ms) = verify_project_dir_with(blood_bin, tmp)

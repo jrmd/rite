@@ -106,6 +106,7 @@ export interface LessonChallenge {
   goal: string
   starterCode: string
   solutionCode: string
+  packageBlood?: string
   cliCommand: string
   verifyHints: string[]
 }

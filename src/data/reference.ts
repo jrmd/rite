@@ -185,7 +185,7 @@ provide { Recorder.from_ref(mut log) } { // error: layer_captures_borrow
     code: 'old_syntax',
     category: 'syntax',
     meaning: 'The parser saw a retired Blood form such as let mut, as casts, copy struct, recur, or region.',
-    fix: 'Switch to the current 0.0.25 form named in the diagnostic (let without mut, .to_u64(), @derive(Copy), continue(...), provide { std.mem.Arena }).',
+    fix: 'Switch to the current 0.0.26 form named in the diagnostic (let without mut, .to_u64(), @derive(Copy), continue(...), provide { std.mem.Arena }).',
     example: `let mut i: u64 = 0 // error: old_syntax; write: let i: u64 = 0`,
   },
   {
@@ -525,9 +525,9 @@ export const CHEATSHEET: CheatEntry[] = [
   {
     topic: 'Cross-thread UI updates',
     category: 'ui',
-    write: 'Shared<T> + ui.inbox delivery',
+    write: 'Shared<T> + std.sync.Channel<T>',
     not: 'capturing mut UI state in fork { ... }',
-    note: 'Move owned results back to the UI thread through ui.inbox or ui.inbox.darwin.',
+    note: 'Send owned results back to the UI thread through std.sync.Channel<T> and ch.sink().',
   },
 ]
 
@@ -631,7 +631,7 @@ export const PKG_DIRECTORY: PkgCategory[] = [
   {
     category: 'Compression and archives',
     packages: [
-      { name: 'brotli', desc: 'Decodes Brotli streams' },
+      { name: 'brotli', desc: 'Compresses and decodes Brotli streams' },
       { name: 'lz4', desc: 'LZ4 blocks and frames' },
       { name: 'snappy', desc: 'Snappy blocks and frames' },
       { name: 'tar', desc: 'Tar archives (USTAR, PAX, and GNU)' },
@@ -677,7 +677,7 @@ export const PKG_DIRECTORY: PkgCategory[] = [
   {
     category: 'Collections and numbers',
     packages: [
-      { name: 'bitmap', desc: 'Dense and Roaring bitmaps' },
+      { name: 'bitmap', desc: 'Roaring bitmaps (dense bitsets live in std.BitSet)' },
       { name: 'blas, blas.cblas', desc: 'Vector and matrix routines in Blood or Accelerate/OpenBLAS' },
       { name: 'cache', desc: 'Bounded caches with LRU or TinyLFU eviction and expiry' },
       { name: 'decimal', desc: 'Exact decimal arithmetic for money' },
@@ -710,7 +710,6 @@ export const PKG_DIRECTORY: PkgCategory[] = [
       { name: 'ui.desktop', desc: 'Dialogs, links, dock badges, and notifications on macOS/Windows' },
       { name: 'ui.terminal', desc: 'Embedded terminal pane for ui' },
       { name: 'ui.android, ui.web', desc: 'Android and browser hosts for ui' },
-      { name: 'ui.inbox, ui.inbox.darwin', desc: 'Deliver background results safely to the UI thread' },
       { name: 'ui.authority, ui.doc, ui.handoff, ui.render_plan, ui.tokens', desc: 'Core building blocks shared by ui and tui' },
       { name: 'tui, terminal', desc: 'Full-screen and inline terminal apps, input decoding, and drawing' },
       { name: 'vt, pty', desc: 'Headless terminal emulator and pseudo-terminal launcher' },
@@ -741,8 +740,8 @@ export const PKG_DIRECTORY: PkgCategory[] = [
       { name: 'blood_core', desc: 'Shared types for assets, snapshots, and caches' },
       { name: 'git', desc: 'Reads local Git repos: index, objects, refs, history, diffs, status' },
       { name: 'jni', desc: 'Java Native Interface bindings' },
-      { name: 'log, log.otlp', desc: 'std.Log sinks (stderr, files, memory) and OpenTelemetry export' },
-      { name: 'metrics, otel', desc: 'Prometheus counters/gauges/histograms and OpenTelemetry tracing' },
+      { name: 'log', desc: 'std.Log sinks (stderr, files, memory)' },
+      { name: 'metrics, otel, otel.http', desc: 'Prometheus metrics, OpenTelemetry tracing, and OTLP/HTTP export' },
       { name: 'objc', desc: 'Objective-C interop' },
       { name: 'verify', desc: 'Property tests, model checking, and simulation' },
       { name: 'walk', desc: 'Directory walker that honors .gitignore' },

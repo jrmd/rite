@@ -1,6 +1,6 @@
 namespace academy
 
-// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.25!
+// Rite (Blood Rite) native CLI entry point — written in 100% Blood 0.0.26!
 
 priv fn print_out(s: str) needs { std.sys.Stdio } {
     let _ = try std.sys.Stdio.write_out(s)
@@ -248,11 +248,22 @@ priv fn display_rel(cwd: str, abs_path: str) -> str {
     rel
 }
 
-pub fn scaffold_lesson(cfg: Config, ch: ChallengeEntry, target_dir: str, abs_dir: str) -> bool needs { std.sys.Fs } {
+pub fn scaffold_lesson(cfg: Config, ch: ChallengeEntry, target_dir: str, abs_dir: str, blood_bin: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let src_dir = std.path.join(target_dir, "src")
-    let pkg_text = "Package { name: \"${ch.packageName}\" }\n"
+    let pkg_path = std.path.join(target_dir, "package.blood")
+    let lock_path = std.path.join(target_dir, "package.lock")
+    let pkg_text = if ch.packageBlood.len() > 0 {
+        ch.packageBlood.clone()
+    } else {
+        "Package { name: \"${ch.packageName}\" }\n"
+    }
     let mod_path = std.path.join(src_dir, ch.moduleFile)
-    let md_text = "# ${ch.title} (${ch.track} · +${ch.xp} XP)\n\n${ch.goal}\n\n## Check\n\n```sh\nrite check\n```\n"
+    let setup_note = if pkg_text.contains("deps:") {
+        "\n## Setup\n\nThis lesson uses external packages declared in `package.blood`. Rite runs `blood pkg lock` automatically when scaffolding; re-run it only if you change `deps:`.\n"
+    } else {
+        ""
+    }
+    let md_text = "# ${ch.title} (${ch.track} · +${ch.xp} XP)\n\n${ch.goal}\n${setup_note}\n## Check\n\n```sh\nrite check\n```\n"
     let meta_text: str = "{\"lessonId\":"
     meta_text.push(json_quote(ch.id))
     meta_text.push(",\"track\":")
@@ -262,9 +273,11 @@ pub fn scaffold_lesson(cfg: Config, ch: ChallengeEntry, target_dir: str, abs_dir
     meta_text.push(",\"moduleFile\":")
     meta_text.push(json_quote(ch.moduleFile))
     meta_text.push("}\n")
-    try {
+    let ok = try {
         std.sys.Fs.make_dir_all(src_dir)?
-        std.sys.Fs.write_atomic(std.path.join(target_dir, "package.blood"), pkg_text)?
+        if !(std.sys.Fs.exists(pkg_path) ?? false) {
+            std.sys.Fs.write_atomic(pkg_path, pkg_text)?
+        }
         if !(std.sys.Fs.exists(mod_path) ?? false) {
             std.sys.Fs.write_atomic(mod_path, ch.starterCode)?
         }
@@ -275,6 +288,16 @@ pub fn scaffold_lesson(cfg: Config, ch: ChallengeEntry, target_dir: str, abs_dir
     } catch {
         _ => false,
     }
+    if ok && pkg_text.contains("deps:") && !(std.sys.Fs.exists(lock_path) ?? false) {
+        let (locked, lock_err) = lock_project_dir(blood_bin, abs_dir)
+        if !locked {
+            std.sys.Stdio.eprintln("  warning: blood pkg lock failed in $abs_dir")
+            if lock_err.len() > 0 {
+                std.sys.Stdio.eprintln(lock_err)
+            }
+        }
+    }
+    ok
 }
 
 priv fn sync_last_lesson_live(cfg: Config, port: u16, lesson_id: str) -> bool needs { std.sys.Fs, std.sys.Random, std.sys.Net } {
@@ -533,7 +556,7 @@ priv fn cmd_status(cfg: Config) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 }
 
 priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio }
 {
     let color = use_color()
     let cwd = env_non_empty("PWD") ?? "."
@@ -548,7 +571,7 @@ priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
             let ch = manifest.challenges[idx]
             let target = if custom_dir.len() > 0 { custom_dir.clone() } else { ch.id.clone() }
             let abs_target = resolve_abs_dir(cwd, target)
-            if !scaffold_lesson(cfg, ch, target, abs_target) {
+            if !scaffold_lesson(cfg, ch, target, abs_target, find_blood_bin()) {
                 println("  $fail_tag  could not scaffold in $target")
                 return 1
             }
@@ -599,7 +622,7 @@ priv fn cmd_init(cfg: Config, target_arg: str, custom_dir: str, port: u16) -> u8
     let lesson_dir = if ws_rel == "." { folder.clone() } else { std.path.join(ws_rel, folder) }
     let lesson_abs = resolve_abs_dir(cwd, lesson_dir)
 
-    if !scaffold_lesson(cfg, ch, lesson_dir, lesson_abs) {
+    if !scaffold_lesson(cfg, ch, lesson_dir, lesson_abs, find_blood_bin()) {
         println("  $fail_tag  could not scaffold ritual in $lesson_dir")
         return 1
     }
@@ -670,7 +693,7 @@ priv fn cmd_enroll(cfg: Config, track_arg: str, port: u16) -> u8
 }
 
 priv fn cmd_next(cfg: Config, custom_dir: str, track_override: str, port: u16) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Net, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio }
 {
     let color = use_color()
     let cwd = env_non_empty("PWD") ?? "."
@@ -738,7 +761,7 @@ priv fn cmd_next(cfg: Config, custom_dir: str, track_override: str, port: u16) -
     let ch = manifest.challenges[idx]
     let folder = lesson_folder_name(idx, ch.id)
     let lesson_abs = std.path.join(base_abs, folder)
-    if !scaffold_lesson(cfg, ch, lesson_abs, lesson_abs) {
+    if !scaffold_lesson(cfg, ch, lesson_abs, lesson_abs, find_blood_bin()) {
         println("  $fail_tag  could not scaffold $folder")
         return 1
     }

@@ -1,4 +1,4 @@
-// Client-side Blood 0.0.25 pitfall & idiom linter (mirrors real compiler rules)
+// Client-side Blood 0.0.26 pitfall & idiom linter (mirrors real compiler rules)
 
 export interface LintIssue {
   line: number
@@ -129,6 +129,24 @@ const RULES: LintRule[] = [
     severity: 'error',
     regex: /\b(fn\s+\w+\s*\([^)]*\)\s*)(needs|fails)\b/,
     message: 'Put the return type `-> U` before `needs { ... }` and `fails { ... }`.',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\bstd\.bytes\.Writer\b/,
+    message: '`std.bytes.Writer` was removed in 0.0.26. Use `Vec<u8>` directly (`Vec.with_capacity<u8>(cap)`, `.push`, `.push_u{16,32,64}_{le,be}`, `.push_bytes`).',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\bui\.kit\.Odometer\b/,
+    message: '`ui.kit.Odometer` moved to `motion.Odometer` in 0.0.26 and its constructors now return `Option<motion.Odometer>`.',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\b(log\.otlp|ui\.inbox(\.darwin)?)\b/,
+    message: '`log.otlp` moved to `otel.http` and `ui.inbox` / `ui.inbox.darwin` were removed in 0.0.26 (use `std.sync.Channel<T>`).',
   },
 ]
 

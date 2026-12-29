@@ -17,19 +17,20 @@ export const NATIVE_TRACK: Lesson[] = [
         kind: 'prose',
         heading: 'One state loop, native GPU backends',
         body: [
-          'Blood ships its own native UI stack in `pkg/ui` and `pkg/ui/app`, without an embedded browser or a C++ widget toolkit. Your app drives a retained scene through a small functional loop: `draw` describes the frame from immutable state, and `on` handles messages.',
+          'Blood ships its own native UI stack in `pkg/ui` and `pkg/ui/app`, without an embedded browser or a C++ widget toolkit. Your app drives a retained scene through a small functional loop: `ui.app.run(title, width, height, state, draw, on)` takes an initial state value and two functions that you write yourself.',
+          '`pkg/ui` does not ship built-in `Msg`, `State`, `draw`, or `on` definitions—you declare your own message enum (`Msg`), your own state struct (`State`, which can start empty as `State {}`), a `draw(s: State, mut v: ui.View<Msg>)` function that describes the frame, and an `on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)` function that handles events.',
           'On macOS 15+ arm64, `pkg/ui` renders directly through Metal; on Linux, it renders through Vulkan via wgpu. Because platform widgets stay out of your state types, the same view core moves cleanly to iOS, Android, or the browser.',
         ],
       },
       {
         kind: 'code',
-        title: 'Declare UI packages and FFI grants in package.blood',
+        title: 'Declare entry point and UI FFI grants in package.blood',
         filename: 'package.blood',
         caption:
-          'Native windowing crosses into the OS event loop, so the manifest explicitly grants FFI access and the live resize callback.',
+          'Native windowing crosses into the OS event loop, so the manifest declares the binary `entry` point, explicit FFI access, and the live resize callback.',
         code: `Package {
-    name: "prefs_app"
-    entry: "app.main"
+    name: "notes_app"
+    entry: "notes_app.main"
     deps: [
         Dep {
             name: "ui"
@@ -46,6 +47,10 @@ export const NATIVE_TRACK: Lesson[] = [
 }`,
         highlights: [
           {
+            line: 3,
+            note: '`entry` must match `<namespace>.main` in your source file (here `notes_app.main`) so `blood run` and `blood build` know where to start.',
+          },
+          {
             line: 8,
             note: '`allow_ffi: true` lets `pkg/ui` talk to Metal, Vulkan/wgpu, and OS window APIs.',
           },
@@ -60,6 +65,68 @@ export const NATIVE_TRACK: Lesson[] = [
         ],
       },
       {
+        kind: 'code',
+        title: 'A minimal complete window (Msg, State, draw, on, main)',
+        filename: 'src/native_manifest_window.blood',
+        caption:
+          'Because `ui.app.run` expects your own types and handlers, define `Msg`, `State`, `draw`, and `on` in the same namespace as `main`.',
+        code: `namespace notes_app
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+priv fn draw(_s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+        v.label("Notes")
+    }
+}
+
+priv fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Noop => ()
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)
+    }
+}`,
+        highlights: [
+          {
+            line: 4,
+            note: 'Define your own `Msg` enum. Even a static window needs at least one variant (like `Noop`).',
+          },
+          {
+            line: 9,
+            note: 'Define your own `State` struct. It can be empty (`{}`) until your app stores data.',
+          },
+          {
+            line: 11,
+            note: '`draw` borrows `State` and emits scene nodes into `mut v: ui.View<Msg>`; `v.label("Notes")` renders static text.',
+          },
+          {
+            line: 17,
+            note: '`on` takes `mut` state, consumes `move msg: Msg`, and receives `mut ui.Cmds<Msg>` for side effects.',
+          },
+          {
+            line: 24,
+            note: '`provide { ui.WindowHost }` supplies the native Metal or Vulkan/wgpu window backend for `ui.app.run`.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Run blood pkg lock after editing package.blood',
+        body: 'Whenever a package lists external `deps` like `ui` and `ui.app`, run `blood pkg lock` once to generate `package.lock`. Until it exists, `blood load .`, `blood check`, and `rite check` will stop and ask you to run `blood pkg lock`.',
+      },
+      {
         kind: 'callout',
         tone: 'mental-model',
         title: 'Why .Dark skips ui.tokens',
@@ -68,12 +135,12 @@ export const NATIVE_TRACK: Lesson[] = [
       {
         kind: 'compare',
         title: 'Providing ui.WindowHost and dot-path calls',
-        avoidLabel: 'Missing FFI/callback grants, WindowHost, or using ::',
+        avoidLabel: 'Missing entry/grants, WindowHost, or using ::',
         avoid: `Dep { name: "ui", source: .Blood }
 // missing allow_ffi and blood_ui_live_relayout_cb
 
 pub fn main() -> u8 {
-    ui::app::run("Prefs", 320.0, 200.0, Prefs {}, draw, on)
+    ui::app::run("Notes", 400.0, 260.0, State {}, draw, on)
 }`,
         preferLabel: 'Explicit manifest grants, dot paths, and WindowHost',
         prefer: `Dep {
@@ -85,10 +152,10 @@ pub fn main() -> u8 {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.app.run("Prefs", 320.0, 200.0, Prefs {}, draw, on)
+        ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)
     }
 }`,
-        note: '`ui.app.run` returns `0` on clean close or `2` if opening the native window fails. Blood requires dot paths (`.`) and an explicit `provide { ui.WindowHost }` at the root.',
+        note: '`ui.app.run` returns `0` on clean close or `2` if opening the native window fails. Blood requires dot paths (`.`), an explicit `provide { ui.WindowHost }` at the root, and your own `State`, `draw`, and `on` definitions.',
       },
     ],
     quiz: [
@@ -104,14 +171,14 @@ pub fn main() -> u8 {
       {
         kind: 'fix',
         id: 'native-manifest-window-q2',
-        prompt: 'Fix this `main` function so it uses valid Blood 0.0.25 dot paths and provides the required window host service.',
+        prompt: 'Fix this `main` function (assuming your app already defines `State`, `draw`, and `on`) so it uses valid Blood 0.0.26 dot paths and provides the required window host service.',
         brokenCode: `pub fn main() -> u8 {
-    ui::app::run("Prefs", 320.0, 200.0, Prefs {}, draw, on)
+    ui::app::run("Notes", 400.0, 260.0, State {}, draw, on)
 }`,
         hint: 'Replace `::` with `.` and wrap the call in `provide { ui.WindowHost } { ... }`.',
         solutionCode: `pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.app.run("Prefs", 320.0, 200.0, Prefs {}, draw, on)
+        ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)
     }
 }`,
         explanation:
@@ -122,25 +189,84 @@ pub fn main() -> u8 {
     ],
     challenge: {
       title: 'Wire Up a WindowHost Entry Point',
-      goal: 'Complete `main` so it provides `ui.WindowHost`, launches a 400x260 `"Notes"` window with `ui.app.run`, and returns its `u8` exit status.',
+      goal: 'Complete `main` so it provides `ui.WindowHost`, launches a 400x260 `"Notes"` window using the `Msg`, `State`, `draw`, and `on` definitions in the file, and returns `ui.app.run`\'s `u8` exit status. `package.blood` is preconfigured with `entry: "notes_app.main"` and the `ui`/`ui.app` deps (auto-locked on scaffold).',
+      packageBlood: `Package {
+    name: "native_manifest_window"
+    entry: "notes_app.main"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "ui.app"
+            source: .Blood
+            allow_ffi: true
+        }
+    ]
+}
+`,
       starterCode: `namespace notes_app
 
+// ui.app.run expects your own Msg enum, State struct, draw fn, and on fn.
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+priv fn draw(_s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+        v.label("Notes")
+    }
+}
+
+priv fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Noop => ()
+    }
+}
+
 pub fn main() -> u8 {
-    // TODO: provide ui.WindowHost and call ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)
+    // TODO: wrap ui.app.run("Notes", 400.0, 260.0, State {}, draw, on) inside provide { ui.WindowHost } { ... }
     2
 }`,
       solutionCode: `namespace notes_app
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+priv fn draw(_s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+        v.label("Notes")
+    }
+}
+
+priv fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Noop => ()
+    }
+}
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
         ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)
     }
 }`,
-      cliCommand: 'blood check && blood run notes_app.main',
+      cliCommand: 'blood pkg lock && blood check && blood run notes_app.main',
       verifyHints: [
-        'Wrap `ui.app.run(...)` inside `provide { ui.WindowHost } { ... }`.',
-        'Ensure `package.blood` grants `allow_ffi: true` and `allow_callbacks: ["blood_ui_live_relayout_cb"]` on `ui`.',
-        'Return the `u8` status directly from `ui.app.run` without calling `std.os.exit`.',
+        'Wrap `ui.app.run("Notes", 400.0, 260.0, State {}, draw, on)` inside `provide { ui.WindowHost } { ... }`.',
+        'Keep your own `Msg`, `State`, `draw`, and `on` definitions in the file—`ui.app.run` expects them as arguments.',
+        'Ensure `package.blood` sets `entry: "notes_app.main"`, grants `allow_ffi: true` and `allow_callbacks: ["blood_ui_live_relayout_cb"]` on `ui`, and run `blood pkg lock` once before `rite check`.',
       ],
     },
   },
@@ -161,7 +287,7 @@ pub fn main() -> u8 {
         heading: 'Immutable draw, message-driven on',
         body: [
           'Every `pkg/ui` app splits into two functions: `draw(s, mut v: ui.View<Msg>)` borrows your state and emits scene nodes, while `on(mut s, move msg, mut cmds)` mutates state in response to a `Msg` enum.',
-          'Inside a container like `v.col`, render static text with `v.text("key", label)`, clickable actions with `v.button("key", label, Msg.Reset)`, and native controls with `ui.kit.switch(mut v, "key", label, checked, Msg.Flip, .Dark)`.',
+          'Inside a container like `v.col`, render static text with `v.label("...")` or styled keyed text with `v.text("key", label, style)` (pass `ui.StyleId.none()` for plain body text), clickable actions with `v.button("key", label, Msg.Reset)`, and native controls with `ui.kit.switch(mut v, "key", label, checked, Msg.Flip, .Dark)`.',
         ],
       },
       {
@@ -187,7 +313,7 @@ pub struct Prefs {
 fn draw(s: Prefs, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 10.0 }) { mut v =>
         ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
-        v.text("count", "Toggles: \${s.flips}")
+        v.text("count", "Toggles: \${s.flips}", ui.StyleId.none())
         v.button("reset", "Reset", Msg.Reset)
     }
 }
@@ -221,7 +347,7 @@ pub fn main() -> u8 {
           },
           {
             line: 18,
-            note: '`v.text` draws a keyed text leaf; `"Toggles: \${s.flips}"` interpolates state cleanly.',
+            note: '`v.text` draws a keyed text leaf with a `StyleId` (`ui.StyleId.none()` for plain body text); `"Toggles: \${s.flips}"` interpolates state cleanly.',
           },
           {
             line: 19,
@@ -285,6 +411,24 @@ pub fn main() -> u8 {
     challenge: {
       title: 'Desktop Toggle & Reset Window',
       goal: 'Extend the starter `Prefs` app so `Msg` supports `Flip` and `Reset`, display the toggle count with `v.text`, and add a `v.button` that sends `Msg.Reset`.',
+      packageBlood: `Package {
+    name: "native_first_window"
+    entry: "app.main"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "ui.app"
+            source: .Blood
+            allow_ffi: true
+        }
+    ]
+}
+`,
       starterCode: `namespace app
 
 @derive(Copy, Eq)
@@ -302,7 +446,7 @@ pub struct Prefs {
 fn draw(s: Prefs, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 8.0 }) { mut v =>
         ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
-        // TODO: render v.text for s.flips and v.button for Msg.Reset
+        // TODO: render v.text("count", "Toggles: \${s.flips}", ui.StyleId.none()) and v.button("reset", "Reset", Msg.Reset)
     }
 }
 
@@ -312,6 +456,7 @@ fn on(mut s: Prefs, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.checked = !s.checked
             s.flips += 1
         }
+        // TODO: handle Msg.Reset by clearing s.checked and s.flips
     }
 }
 
@@ -319,6 +464,30 @@ pub fn main() -> u8 {
     provide { ui.WindowHost } {
         ui.app.run("Prefs", 360.0, 220.0, Prefs {}, draw, on)
     }
+}
+
+impl ui.App<Msg> for Prefs {
+    fn draw(s: Prefs, mut v: ui.View<Msg>) { draw(s, mut v) }
+    fn on(mut s: Prefs, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s, move msg, mut cmds) }
+}
+
+test "flip, reset, count text, and reset button" {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)
+    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }
+    let state = Prefs {}
+
+    ui.dispatch(mut w, mut state, Msg.Flip)
+    assert(state.checked)
+    assert(state.flips == 1)
+
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
+    assert(sh.runs >= 3)
+    assert(sh.hits >= 2)
+
+    ui.dispatch(mut w, mut state, Msg.Reset)
+    assert(!state.checked)
+    assert(state.flips == 0)
 }`,
       solutionCode: `namespace app
 
@@ -337,7 +506,7 @@ pub struct Prefs {
 fn draw(s: Prefs, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 10.0 }) { mut v =>
         ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
-        v.text("count", "Toggles: \${s.flips}")
+        v.text("count", "Toggles: \${s.flips}", ui.StyleId.none())
         v.button("reset", "Reset", Msg.Reset)
     }
 }
@@ -359,11 +528,35 @@ pub fn main() -> u8 {
     provide { ui.WindowHost } {
         ui.app.run("Prefs", 360.0, 220.0, Prefs {}, draw, on)
     }
+}
+
+impl ui.App<Msg> for Prefs {
+    fn draw(s: Prefs, mut v: ui.View<Msg>) { draw(s, mut v) }
+    fn on(mut s: Prefs, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s, move msg, mut cmds) }
+}
+
+test "flip, reset, count text, and reset button" {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)
+    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }
+    let state = Prefs {}
+
+    ui.dispatch(mut w, mut state, Msg.Flip)
+    assert(state.checked)
+    assert(state.flips == 1)
+
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
+    assert(sh.runs >= 3)
+    assert(sh.hits >= 2)
+
+    ui.dispatch(mut w, mut state, Msg.Reset)
+    assert(!state.checked)
+    assert(state.flips == 0)
 }`,
-      cliCommand: 'blood check && blood run app.main',
+      cliCommand: 'blood test && blood check && blood run app.main',
       verifyHints: [
         'Add `Reset` to `pub enum Msg` and handle it in `match move msg`.',
-        'Use `v.text("count", "Toggles: \${s.flips}")` and `v.button("reset", "Reset", Msg.Reset)` inside `v.col`.',
+        'Use `v.text("count", "Toggles: \${s.flips}", ui.StyleId.none())` and `v.button("reset", "Reset", Msg.Reset)` inside `v.col`.',
         'Keep `provide { ui.WindowHost }` around `ui.app.run`.',
       ],
     },
@@ -393,7 +586,7 @@ pub fn main() -> u8 {
         heading: 'ui.Box owns geometry only, while v.on_click wires hits',
         body: [
           '`ui.Box` is strictly layout-only: `w`, `h` (default `.Hug`; use `.Fill` to expand), `gap`, `align`, `justify`, `pad` (default `ui.Insets.unset()`), and `style`. When `Box.pad` is set via `.with_pad_all` or `.with_pad_xy`, it overrides `Style.pad`.',
-          'Inside loops and scrollable lists, compose stable nested identities with `ui.key("row").child("alpha")`, and attach `v.on_click(Msg.Refresh)` inside any container block to make that whole region clickable.',
+          'Containers like `v.row` and `v.col` take unique `str` keys (or integer indices with `v.row_ix` / `v.col_ix` inside loops). Use `ui.key("row").child("alpha")` when you need a stable `ui.Id` for `cmds.focus(...)`, `cmds.animate(...)`, or `Style.with_focus_for(...)`. Attach `v.on_click(Msg.Refresh)` inside any container block to make that whole region clickable.',
         ],
       },
       {
@@ -401,7 +594,7 @@ pub fn main() -> u8 {
         title: 'Nested layout containers, keys, and v.on_click',
         filename: 'src/feed.blood',
         caption:
-          'Combine `v.col`, `v.row`, `v.stack`, and `v.scroll` with `.Fill` sizing, nested keys, and `v.on_click`.',
+          'Combine `v.col`, `v.row`, `v.stack`, and `v.scroll` with `.Fill` sizing, unique string keys, and `v.on_click`.',
         code: `namespace feed
 
 @derive(Copy, Eq)
@@ -417,12 +610,11 @@ pub struct State {
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 12.0, h: .Fill }.with_pad_all(12.0)) { mut v =>
         v.stack("banner", ui.Box { gap: 4.0 }.with_pad_xy(12.0, 8.0)) { mut v =>
-            v.text("status", if s.ready { "GPU ready" } else { "Starting..." })
+            v.label(if s.ready { "GPU ready" } else { "Starting..." })
         }
         v.scroll("feed", ui.Box { gap: 6.0, h: .Fill }) { mut v =>
-            let item_key = ui.key("row").child("alpha")
-            v.row(item_key, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                v.text("lbl", "Metal command buffer ready")
+            v.row("row_alpha", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.label("Metal command buffer ready")
                 v.on_click(Msg.Refresh)
             }
         }
@@ -439,10 +631,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
           },
           {
             line: 19,
-            note: '`ui.key("row").child("alpha")` avoids key collisions across repeated list rows.',
+            note: '`v.row` takes a unique `str` key (use `v.row_ix` in loops, or `ui.key("row").child("alpha")` when you need a `ui.Id`).',
           },
           {
-            line: 22,
+            line: 21,
             note: '`v.on_click(Msg.Refresh)` binds a click hit target directly to the enclosing `v.row`.',
           },
         ],
@@ -491,8 +683,20 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
       },
     ],
     challenge: {
-      title: 'Clickable Scroll Feed with Nested Keys',
-      goal: 'Build a `.Fill` `v.col` containing a `v.scroll` list with two rows keyed via `ui.key("item").child(...)`, each wired with `v.on_click(Msg.Select)`.',
+      title: 'Clickable Scroll Feed with Distinct Row Keys',
+      goal: 'Build a `.Fill` `v.col` containing a `v.scroll` list with two `v.row` entries keyed `"item_one"` and `"item_two"`, each wired with `v.on_click(Msg.Select)`.',
+      packageBlood: `Package {
+    name: "native_scoped_layout"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace feed_list
 
 @derive(Copy, Eq)
@@ -514,12 +718,12 @@ pub enum Msg {
 pub fn draw(mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 8.0, h: .Fill }.with_pad_all(10.0)) { mut v =>
         v.scroll("items", ui.Box { gap: 6.0, h: .Fill }) { mut v =>
-            v.row(ui.key("item").child("one"), ui.Box { gap: 8.0 }) { mut v =>
-                v.text("lbl", "First entry")
+            v.row("item_one", ui.Box { gap: 8.0 }) { mut v =>
+                v.label("First entry")
                 v.on_click(Msg.Select)
             }
-            v.row(ui.key("item").child("two"), ui.Box { gap: 8.0 }) { mut v =>
-                v.text("lbl", "Second entry")
+            v.row("item_two", ui.Box { gap: 8.0 }) { mut v =>
+                v.label("Second entry")
                 v.on_click(Msg.Select)
             }
         }
@@ -528,7 +732,7 @@ pub fn draw(mut v: ui.View<Msg>) {
       cliCommand: 'blood check && blood test',
       verifyHints: [
         'Set `h: .Fill` on both the outer `v.col` and inner `v.scroll`.',
-        'Use `ui.key("item").child("one")` and `ui.key("item").child("two")` for distinct row keys.',
+        'Pass distinct `str` keys `"item_one"` and `"item_two"` to `v.row`.',
         'Call `v.on_click(Msg.Select)` inside each `v.row` block.',
       ],
     },
@@ -562,75 +766,74 @@ pub fn draw(mut v: ui.View<Msg>) {
         code: `namespace panel
 
 @derive(Copy, Eq)
-pub enum Tab {
-    Overview
-    Metrics
-    Logs
-}
-
-@derive(Copy, Eq)
 pub enum Msg {
-    SelectTab { tab: Tab }
+    SelectTab { tab: u64 }
     ToggleLive
 }
 
 @derive(Copy)
 pub struct State {
-    tab: Tab = .Overview
+    tab: u64 = 0
     live: bool = true
     fps: u64 = 120
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let base = ui.Style {}.with_pad_all(16.0).with_radius(12.0)
-    let card_style = v.style(base.with_bg(0x1E222AFF))
+    let base = ui.Style.plain().with_pad_all(16.0).with_radius(12.0)
+    let card_style = v.style(base.with_bg(ui.Color.from_rgb(0x1E222A, 1.0)))
+    let nt = ui.kit.NumberType.from_theme(.Dark, 24.0)
 
     v.col("root", ui.Box { gap: 12.0, h: .Fill, style: card_style }) { mut v =>
         v.row("header", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-            ui.kit.segments(mut v, "tabs", s.tab, Msg.SelectTab, .Dark)
+            ui.kit.segments(mut v, "tabs", ["Overview", "Metrics", "Logs"], s.tab, 260.0, .Dark) { ix =>
+                Msg.SelectTab { tab: ix }
+            }
             ui.kit.switch(mut v, "live", "Live", s.live, Msg.ToggleLive, .Dark)
         }
         v.stack("hero", ui.Box { gap: 4.0 }.with_pad_xy(12.0, 8.0)) { mut v =>
-            ui.kit.rolling_number(mut v, "fps", s.fps, .Dark)
-            v.text("unit", "fps target")
+            if (motion.Odometer.new(s.fps, 3, 0.25) is .Some(odom)) {
+                ui.kit.rolling_number(mut v, "fps", odom, nt)
+            }
+            v.label("fps target")
         }
     }
 }`,
         highlights: [
           {
-            line: 24,
-            note: 'Build styles declaratively with `with_*` methods or `ui.Style { ..., ..base }`.',
+            line: 17,
+            note: 'Start from `ui.Style.plain()` and derive variants with `with_*` methods and `ui.Color.from_rgb(...)`.',
           },
           {
-            line: 25,
+            line: 18,
             note: '`v.style(...)` interns the value into a compact, frame-scoped `StyleId`.',
           },
           {
-            line: 27,
+            line: 22,
             note: 'Pass `style: card_style` into `ui.Box` to apply visuals to the container.',
           },
           {
-            line: 29,
-            note: '`ui.kit.segments`, `switch`, and `rolling_number` share consistent `.Dark` styling.',
+            line: 24,
+            note: '`ui.kit.segments`, `switch`, and `rolling_number` (taking `motion.Odometer` + `NumberType`) share `.Dark` styling.',
           },
         ],
       },
       {
         kind: 'compare',
         title: 'Immutable StyleId vs post-hoc mutation',
-        avoidLabel: 'Mixing visuals into ui.Box or mutating style handles',
-        avoid: `let st = v.style(ui.Style {})
-st.set_bg(0x22252CFF)
+        avoidLabel: 'Mixing visuals into ui.Box or passing raw u64 colors',
+        avoid: `let st = v.style(ui.Style.plain().with_bg(0x22252CFF))
 v.col("card", ui.Box { bg: 0x22252CFF, radius: 8.0 }) { mut v =>
-    v.text("t", "Hello")
+    v.label("Hello")
 }`,
-        preferLabel: 'Interning an immutable ui.Style and assigning StyleId to Box',
-        prefer: `let card = ui.Style {}.with_bg(0x22252CFF).with_radius(8.0)
+        preferLabel: 'Interning ui.Style with ui.Color.from_rgb and assigning StyleId',
+        prefer: `let card = ui.Style.plain()
+    .with_bg(ui.Color.from_rgb(0x22252C, 1.0))
+    .with_radius(8.0)
 let card_id = v.style(card)
 v.col("card", ui.Box { style: card_id }.with_pad_all(12.0)) { mut v =>
-    v.text("t", "Hello")
+    v.label("Hello")
 }`,
-        note: '`StyleId` is frame-scoped and has no setters. Put visual properties on `ui.Style`, intern with `v.style(...)`, and attach via `Box { style: card_id }`.',
+        note: '`StyleId` is frame-scoped and has no setters. Put visual properties on `ui.Style` using `ui.Color.from_rgb(...)`, intern with `v.style(...)`, and attach via `Box { style: card_id }`.',
       },
       {
         kind: 'lab',
@@ -660,15 +863,15 @@ v.col("card", ui.Box { style: card_id }.with_pad_all(12.0)) { mut v =>
         id: 'native-layout-styles-q2',
         prompt: 'Fix this snippet so the visual background is defined on `ui.Style`, interned with `v.style(...)`, and passed into `ui.Box`.',
         brokenCode: `fn draw(mut v: ui.View<Msg>) {
-    v.col("box", ui.Box { gap: 8.0, bg: 0x1A1D24FF }) { mut v =>
-        v.text("hi", "Ready")
+    v.col("box", ui.Box { gap: 8.0, bg: ui.Color.from_rgb(0x1A1D24, 1.0) }) { mut v =>
+        v.label("Ready")
     }
 }`,
-        hint: 'Create a `ui.Style` with `.with_bg(...)`, call `v.style(...)`, and pass `style:` on `ui.Box`.',
+        hint: 'Create a `ui.Style.plain()` with `.with_bg(ui.Color.from_rgb(...))`, call `v.style(...)`, and pass `style:` on `ui.Box`.',
         solutionCode: `fn draw(mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style {}.with_bg(0x1A1D24FF))
+    let st = v.style(ui.Style.plain().with_bg(ui.Color.from_rgb(0x1A1D24, 1.0)))
     v.col("box", ui.Box { gap: 8.0, style: st }) { mut v =>
-        v.text("hi", "Ready")
+        v.label("Ready")
     }
 }`,
         explanation:
@@ -680,6 +883,22 @@ v.col("card", ui.Box { style: card_id }.with_pad_all(12.0)) { mut v =>
     challenge: {
       title: 'Build a Token-Styled Status Strip',
       goal: 'Create a horizontal `v.row` card with an interned `ui.Style` (background, radius, and padding), a `ui.kit.switch`, and a `ui.kit.rolling_number` readout.',
+      packageBlood: `Package {
+    name: "native_layout_styles"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "motion"
+            source: .Blood
+        }
+    ]
+}
+`,
       starterCode: `namespace strip
 
 @derive(Copy, Eq)
@@ -714,21 +933,24 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let st = v.style(
-        ui.Style {}
-            .with_bg(0x181C22FF)
+        ui.Style.plain()
+            .with_bg(ui.Color.from_rgb(0x181C22, 1.0))
             .with_radius(10.0)
             .with_pad_all(12.0)
     )
+    let nt = ui.kit.NumberType.from_theme(.Dark, 20.0)
     v.row("strip", ui.Box { gap: 12.0, align: .Center, style: st }) { mut v =>
         ui.kit.switch(mut v, "active", "Workers", s.active, Msg.Toggle, .Dark)
-        ui.kit.rolling_number(mut v, "jobs", s.jobs, .Dark)
+        if (motion.Odometer.new(s.jobs, 3, 0.25) is .Some(odom)) {
+            ui.kit.rolling_number(mut v, "jobs", odom, nt)
+        }
     }
 }`,
       cliCommand: 'blood check && blood test',
       verifyHints: [
-        'Chain `.with_bg(...)`, `.with_radius(...)`, and `.with_pad_all(...)` on `ui.Style {}`.',
+        'Chain `.with_bg(ui.Color.from_rgb(0x181C22, 1.0))`, `.with_radius(10.0)`, and `.with_pad_all(12.0)` on `ui.Style.plain()`.',
         'Intern the style with `v.style(...)` inside `draw` and pass `style:` into `ui.Box`.',
-        'Call `ui.kit.switch` and `ui.kit.rolling_number` inside the `{ mut v => ... }` block.',
+        'Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>` in 0.0.26) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`.',
       ],
     },
   },
@@ -778,19 +1000,19 @@ pub struct State {
 fn draw(s: State, mut v: ui.View<Msg>) {
     let st = v.style(
         ui.Style { overlay: true }
-            .with_bg(0x1B1F27FF)
+            .with_bg(ui.Color.from_rgb(0x1B1F27, 1.0))
             .with_radius(10.0)
             .with_pad_all(12.0)
     )
 
     v.col("palette", ui.Box { gap: 8.0, style: st }) { mut v =>
-        v.key("Escape", .None, Msg.Close)
-        v.key("q", .Cmd, Msg.Quit)
-        v.field("query", "Search commands", s.query, ui.FieldSpec {}, { txt =>
+        v.key(.Escape, ui.Mods {}, Msg.Close)
+        v.key(.Char { ch: 'q'.to_u32() }, ui.Mods { cmd: true }, Msg.Quit)
+        v.field("query", "Search commands", s.query, ui.FieldSpec {}, { move txt =>
             Msg.QueryChanged { text: txt }
         })
         if s.notice.len() > 0 {
-            v.text("notice", s.notice)
+            v.label(s.notice)
         }
     }
 }
@@ -804,7 +1026,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.Close => {
             s.open = false
             s.notice = "Closed"
-            cmds.after(1200, Msg.TickReset)
+            cmds.after(std.time.millis(1200), Msg.TickReset)
         }
         Msg.TickReset => s.notice = ""
         Msg.QueryChanged { text } => s.query = text
@@ -881,7 +1103,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
       {
         kind: 'fix',
         id: 'native-cmds-inputs-q2',
-        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.25 brace closure.',
+        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.26 brace closure.',
         brokenCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, |txt| Msg.SetName { value: txt })`,
         hint: 'Write `{ txt => ... }` instead of `|txt| ...`.',
         solutionCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, { txt => Msg.SetName { value: txt } })`,
@@ -893,7 +1115,19 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     ],
     challenge: {
       title: 'Command Palette Input & Shortcuts',
-      goal: 'Implement `draw` and `on` for a search box that binds `Escape` to `Msg.Close`, updates `s.query` through `v.field`, and focuses `"query"` on `Msg.Open`.',
+      goal: 'Implement `draw` and `on` for a search box that binds `.Escape` (with `ui.Mods {}`) to `Msg.Close`, updates `s.query` through `v.field`, and focuses `"query"` on `Msg.Open`.',
+      packageBlood: `Package {
+    name: "native_cmds_inputs"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace search_box
 
 @derive(Eq)
@@ -936,8 +1170,8 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("search", ui.Box { gap: 6.0 }) { mut v =>
-        v.key("Escape", .None, Msg.Close)
-        v.field("query", "Search", s.query, ui.FieldSpec {}, { text =>
+        v.key(.Escape, ui.Mods {}, Msg.Close)
+        v.field("query", "Search", s.query, ui.FieldSpec {}, { move text =>
             Msg.Query { text: text }
         })
     }
@@ -956,7 +1190,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
       cliCommand: 'blood check && blood test',
       verifyHints: [
         'Use `@derive(Eq)` (not `Copy`) on `Msg` because `Query` carries a `str`.',
-        'Bind `v.key("Escape", .None, Msg.Close)` and pass `{ text => Msg.Query { text: text } }` to `v.field`.',
+        'Bind `v.key(.Escape, ui.Mods {}, Msg.Close)` and pass `{ move text => Msg.Query { text: text } }` to `v.field`.',
         'Call `cmds.focus(ui.key("query"))` in the `Msg.Open` arm.',
       ],
     },
@@ -968,7 +1202,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     order: 6,
     title: 'v.spring, Transitions & Motion Preferences',
     summary:
-      'Drive smooth physical motion declaratively with v.spring and style transitions, kick off animation with cmds.animate(), and respect user accessibility via w.prefer.',
+      'Drive smooth physical motion declaratively with v.spring and motion tokens (motion.SNAP, motion.SETTLE), trigger property animations with cmds.animate, and respect user accessibility via w.prefer.',
     durationMin: 7,
     xp: 140,
     concepts: ['v.spring', 'v.spring_size', 'Style.transition', 'w.prefer', 'cmds.animate'],
@@ -990,10 +1224,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
       },
       {
         kind: 'code',
-        title: 'Spring-sized filter bar with cmds.animate()',
+        title: 'Spring-sized filter bar with motion.SNAP and cmds.animate',
         filename: 'src/filter_bar.blood',
         caption:
-          'Feed the interpolated `f32` from `v.spring` straight into `ui.Box { w: .Fixed(width) }` and wake animation with `cmds.animate()`.',
+          'Feed the interpolated `f32` from `v.spring` straight into `ui.Box { w: .Fixed(width) }` using `motion.SNAP` from the `motion` package.',
         code: `namespace filter_bar
 
 @derive(Eq)
@@ -1010,10 +1244,10 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let target = if s.open { 380.0 } else { 200.0 }
-    let width = v.spring("bar_w", target, .Snappy)
+    let width = v.spring("bar_w", target, motion.SNAP)
     v.col("bar", ui.Box { w: .Fixed(width), gap: 6.0 }) { mut v =>
-        v.key("Escape", .None, Msg.Close)
-        v.field("filter", "Filter", s.query, ui.FieldSpec {}, { text =>
+        v.key(.Escape, ui.Mods {}, Msg.Close)
+        v.field("filter", "Filter", s.query, ui.FieldSpec {}, { move text =>
             Msg.Query { text: text }
         })
     }
@@ -1024,11 +1258,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.Open => {
             s.open = true
             cmds.focus(ui.key("filter"))
-            cmds.animate()
+            cmds.animate(ui.key("bar"), .Width, 380.0, motion.SNAP)
         }
         Msg.Close => {
             s.open = false
-            cmds.animate()
+            cmds.animate(ui.key("bar"), .Width, 200.0, motion.SNAP)
         }
         Msg.Query { text } => s.query = text
     }
@@ -1036,7 +1270,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         highlights: [
           {
             line: 17,
-            note: '`v.spring("bar_w", target, .Snappy)` interpolates smoothly between 200.0 and 380.0.',
+            note: '`v.spring("bar_w", target, motion.SNAP)` interpolates smoothly between 200.0 and 380.0.',
           },
           {
             line: 18,
@@ -1044,7 +1278,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
           },
           {
             line: 31,
-            note: '`cmds.animate()` ensures the window ticks frames until the spring settles.',
+            note: '`cmds.animate(key, .Width, to, motion.SNAP)` targets a specific node and `ui.Prop` with a `motion.Token`.',
           },
         ],
       },
@@ -1057,12 +1291,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.width = 420.0
     cmds.send(Msg.Open)
 }`,
-        preferLabel: 'Driving continuous motion in draw with v.spring and w.prefer',
+        preferLabel: 'Driving continuous motion in draw with v.spring and motion.SNAP',
         prefer: `fn draw(s: State, mut v: ui.View<Msg>) {
     let target = if s.open { 420.0 } else { 220.0 }
-    let width = v.spring("panel_w", target, .Snappy)
+    let width = v.spring("panel_w", target, motion.SNAP)
     v.col("panel", ui.Box { w: .Fixed(width) }) { mut v =>
-        v.text("title", "Command Palette")
+        v.label("Command Palette")
     }
 }`,
         note: '`v.spring` automatically stops ticking once settled and adapts cleanly when `w.prefer(.Reduced)` or `w.prefer(.Instant)` is active.',
@@ -1100,7 +1334,23 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     ],
     challenge: {
       title: 'Expandable Spring Drawer',
-      goal: 'Write a `draw` and `on` pair for a drawer whose height springs between `64.0` and `240.0` using `v.spring("drawer_h", target, .Snappy)` and triggers `cmds.animate()` on `Msg.Toggle`.',
+      goal: 'Write a `draw` and `on` pair for a drawer whose height springs between `64.0` and `240.0` using `v.spring("drawer_h", target, motion.SNAP)` and calls `cmds.animate(ui.key("drawer"), .Height, target, motion.SNAP)` on `Msg.Toggle`.',
+      packageBlood: `Package {
+    name: "native_springs_motion"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "motion"
+            source: .Blood
+        }
+    ]
+}
+`,
       starterCode: `namespace drawer
 
 @derive(Copy, Eq)
@@ -1120,7 +1370,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    // TODO: toggle s.expanded and call cmds.animate()
+    // TODO: toggle s.expanded and call cmds.animate(ui.key("drawer"), .Height, target, motion.SNAP)
     let _ = s
     let _ = msg
     let _ = cmds
@@ -1139,7 +1389,7 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let target = if s.expanded { 240.0 } else { 64.0 }
-    let height = v.spring("drawer_h", target, .Snappy)
+    let height = v.spring("drawer_h", target, motion.SNAP)
     v.col("drawer", ui.Box { h: .Fixed(height), gap: 8.0 }) { mut v =>
         v.button("toggle", "Toggle Drawer", Msg.Toggle)
     }
@@ -1149,15 +1399,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         Msg.Toggle => {
             s.expanded = !s.expanded
-            cmds.animate()
+            let target = if s.expanded { 240.0 } else { 64.0 }
+            cmds.animate(ui.key("drawer"), .Height, target, motion.SNAP)
         }
     }
 }`,
       cliCommand: 'blood check && blood test',
       verifyHints: [
-        'Compute `let target = if s.expanded { 240.0 } else { 64.0 }` and pass it to `v.spring("drawer_h", target, .Snappy)`.',
+        'Compute `let target = if s.expanded { 240.0 } else { 64.0 }` and pass it to `v.spring("drawer_h", target, motion.SNAP)`.',
         'Use `h: .Fixed(height)` on the `v.col` box.',
-        'Call `cmds.animate()` after flipping `s.expanded` in `on`.',
+        'Call `cmds.animate(ui.key("drawer"), .Height, target, motion.SNAP)` after flipping `s.expanded` in `on`.',
       ],
     },
   },
@@ -1178,14 +1429,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         heading: 'Scaling past one window with ui.app.Runner',
         body: [
           'When an app needs inspector palettes, document windows, or detached previews, step up from `ui.app.run` to `ui.app.Runner.open<WinId, Msg>()`. Pair it immediately with `defer r.close()` so native window resources release deterministically on every exit path.',
-          'Each turn of your event loop calls `r.next(mut state, shell, draw_win, update) -> bool`. Returning `false` means all windows are closed and your `main` function can exit cleanly.',
+          'Each turn of your event loop calls `r.next(mut state, shell, draw_win, update) -> bool`, where `shell` is a callback `|S, mut ui.app.Shell<WinId, Msg>| -> ()` that registers open windows via `sh.window(id, title, w, h)`. Returning `false` means all windows are closed and your `main` function can exit cleanly.',
         ],
       },
       {
         kind: 'prose',
         heading: 'OS dialogs and notifications via ui.desktop.Host',
         body: [
-          'Use `ui.desktop.Host` for native file dialogs, external links, dock badges, and system notifications. Run with `.Live` in production and swap in `.Memory` during unit tests so OS dialogs never block CI.',
+          'Use `ui.desktop.notify(ui.desktop.Notification { ... })` for native notifications alongside file dialogs, external links, and dock badges under `needs { ui.desktop.Host }`. Run with `Host.Live` in production and swap in `Host.Memory` during unit tests so OS dialogs never block CI.',
         ],
       },
       {
@@ -1193,7 +1444,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         title: 'Keyed multi-window runner with desktop notifications',
         filename: 'src/multi_win.blood',
         caption:
-          'Name each window with a `Copy, Eq, Hash` enum, close `Runner` via `defer`, and route OS notifications through `ui.desktop.Host`.',
+          'Name each window with a `Copy, Eq, Hash` enum, close `Runner` via `defer`, register windows on `ui.app.Shell`, and send OS notifications outside `r.next` via `ui.desktop.Host`.',
         code: `namespace multi_win
 
 @derive(Copy, Eq, Hash)
@@ -1202,31 +1453,45 @@ pub enum WinId {
     Inspector
 }
 
-@derive(Eq)
+@derive(Copy, Eq)
 pub enum Msg {
-    Notify { title: str }
+    Notify
     ToggleBusy
 }
 
+@derive(Copy)
 pub struct AppState {
     busy: bool = false
+    notify_pending: bool = false
 }
 
-pub fn run_multi(shell: ui.Shell, desktop: ui.desktop.Host) -> u8 {
+fn configure_windows(_s: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
+    sh.window(.Main, "Main", 480.0, 320.0)
+    sh.window(.Inspector, "Inspector", 320.0, 240.0)
+}
+
+pub fn run_multi() -> u8 needs { ui.WindowHost, ui.desktop.Host } {
     let r = ui.app.Runner.open<WinId, Msg>()
     defer r.close()
 
     let state = AppState {}
     loop {
-        let alive = r.next(mut state, shell, draw_win, { mut s, move msg, mut cmds =>
+        let alive = r.next(mut state, configure_windows, draw_win, { mut s, move msg, mut _cmds =>
             match move msg {
                 Msg.ToggleBusy => s.busy = !s.busy
-                Msg.Notify { title } => {
-                    desktop.notify(title, "Updated")
-                    cmds.animate()
-                }
+                Msg.Notify => s.notify_pending = true
             }
         })
+        if state.notify_pending {
+            state.notify_pending = false
+            let note = ui.desktop.Notification {
+                title: "Workspace"
+                body: "Updated"
+                subtitle: .None
+                identifier: .None
+            }
+            let _ = try ui.desktop.notify(note)
+        }
         if !alive {
             break
         }
@@ -1238,12 +1503,12 @@ fn draw_win(id: WinId, s: AppState, mut v: ui.View<Msg>) {
     match id {
         .Main => {
             v.col("main", ui.Box { gap: 8.0 }) { mut v =>
-                v.button("ping", "Send Notice", Msg.Notify { title: "Workspace" })
+                v.button("ping", "Send Notice", Msg.Notify)
             }
         }
         .Inspector => {
             v.col("insp", ui.Box { gap: 6.0 }) { mut v =>
-                v.text("status", if s.busy { "Busy" } else { "Idle" })
+                v.label(if s.busy { "Busy" } else { "Idle" })
             }
         }
     }
@@ -1255,15 +1520,15 @@ fn draw_win(id: WinId, s: AppState, mut v: ui.View<Msg>) {
           },
           {
             line: 21,
+            note: 'Register open windows in a `shell` callback taking `mut sh: ui.app.Shell<WinId, Msg>`.',
+          },
+          {
+            line: 28,
             note: 'Pair `Runner.open<WinId, Msg>()` immediately with `defer r.close()`.',
           },
           {
-            line: 25,
-            note: '`r.next` returns `false` when the last window closes so the loop exits cleanly.',
-          },
-          {
-            line: 29,
-            note: '`desktop.notify(...)` works with `.Live` on macOS/Linux and `.Memory` in tests.',
+            line: 38,
+            note: '`r.next` keeps `update` pure (`from {}`), so run `ui.desktop.notify(...)` right after `r.next` returns.',
           },
         ],
       },
@@ -1272,8 +1537,8 @@ fn draw_win(id: WinId, s: AppState, mut v: ui.View<Msg>) {
         title: 'Multi-window and desktop host test swaps',
         headers: ['Concern', 'Production', 'Test swap'],
         rows: [
-          ['Multi-window lifecycle', '`ui.app.Runner.open<WinId, Msg>()` + `defer r.close()`', 'Pass `ui.FakeShell {}`'],
-          ['Dialogs, links, badges, notifications', '`ui.desktop.Host` (`.Live`)', '`ui.desktop.Host` (`.Memory`)'],
+          ['Multi-window lifecycle', '`ui.app.Runner.open<WinId, Msg>()` + `defer r.close()`', 'Pass `ui.FakeShell {}` to `ui.Scene.step_outline`'],
+          ['Dialogs, links, badges, notifications', '`ui.desktop.Host.Live`', '`ui.desktop.Host.Memory`'],
         ],
       },
     ],
@@ -1291,15 +1556,15 @@ fn draw_win(id: WinId, s: AppState, mut v: ui.View<Msg>) {
         kind: 'fix',
         id: 'native-multiwindow-runner-q2',
         prompt: 'Ensure the `Runner` handle is always closed cleanly when `run_app` exits.',
-        brokenCode: `pub fn run_app(shell: ui.Shell, mut state: AppState) -> bool {
+        brokenCode: `pub fn run_app(mut state: AppState) -> bool needs { ui.WindowHost } {
     let r = ui.app.Runner.open<WinId, Msg>()
-    r.next(mut state, shell, draw_win, update_win)
+    r.next(mut state, configure_windows, draw_win, update_win)
 }`,
         hint: 'Add `defer r.close()` right after opening `r`.',
-        solutionCode: `pub fn run_app(shell: ui.Shell, mut state: AppState) -> bool {
+        solutionCode: `pub fn run_app(mut state: AppState) -> bool needs { ui.WindowHost } {
     let r = ui.app.Runner.open<WinId, Msg>()
     defer r.close()
-    r.next(mut state, shell, draw_win, update_win)
+    r.next(mut state, configure_windows, draw_win, update_win)
 }`,
         explanation:
           '`defer r.close()` runs on every structured exit path so multi-window native resources are never leaked.',
@@ -1309,7 +1574,29 @@ fn draw_win(id: WinId, s: AppState, mut v: ui.View<Msg>) {
     ],
     challenge: {
       title: 'Two-Window Runner with Inspector Status',
-      goal: 'Write a `run_workspace` helper that opens `ui.app.Runner.open<WinId, Msg>()`, guards it with `defer r.close()`, loops on `r.next`, and sends a notification via `desktop.notify`.',
+      goal: 'Write `run_workspace` to open `ui.app.Runner.open<WinId, Msg>()`, guard it with `defer r.close()`, loop on `r.next(mut state, configure_windows, draw_win, on_msg)`, and call `ui.desktop.notify(...)` when `state.notify_pending` is set.',
+      packageBlood: `Package {
+    name: "native_multiwindow_runner"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep {
+            name: "ui.app"
+            source: .Blood
+            allow_ffi: true
+        }
+        Dep {
+            name: "ui.desktop"
+            source: .Blood
+            allow_ffi: true
+        }
+    ]
+}
+`,
       starterCode: `namespace workspace
 
 @derive(Copy, Eq, Hash)
@@ -1326,20 +1613,33 @@ pub enum Msg {
 @derive(Copy)
 pub struct State {
     saves: u64 = 0
+    notify_pending: bool = false
 }
 
-pub fn run_workspace(shell: ui.Shell, desktop: ui.desktop.Host) -> u8 {
-    // TODO: open Runner<WinId, Msg>, defer r.close(), loop until r.next returns false
-    let _ = shell
-    let _ = desktop
-    0
+fn configure_windows(_s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    sh.window(.Editor, "Editor", 480.0, 320.0)
+    sh.window(.Preview, "Preview", 320.0, 240.0)
 }
 
 fn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {
     match id {
         .Editor => v.button("save", "Save", Msg.Saved)
-        .Preview => v.text("saves", "Saves: \${s.saves}")
+        .Preview => v.text("saves", "Saves: \${s.saves}", ui.StyleId.none())
     }
+}
+
+fn on_msg(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        Msg.Saved => {
+            s.saves += 1
+            s.notify_pending = true
+        }
+    }
+}
+
+pub fn run_workspace() -> u8 needs { ui.WindowHost, ui.desktop.Host } {
+    // TODO: open Runner<WinId, Msg>, defer r.close(), loop on r.next, and notify via ui.desktop.notify
+    0
 }`,
       solutionCode: `namespace workspace
 
@@ -1357,40 +1657,58 @@ pub enum Msg {
 @derive(Copy)
 pub struct State {
     saves: u64 = 0
+    notify_pending: bool = false
 }
 
-pub fn run_workspace(shell: ui.Shell, desktop: ui.desktop.Host) -> u8 {
-    let r = ui.app.Runner.open<WinId, Msg>()
-    defer r.close()
-
-    let state = State {}
-    loop {
-        let alive = r.next(mut state, shell, draw_win, { mut s, move msg, mut _cmds =>
-            match move msg {
-                Msg.Saved => {
-                    s.saves += 1
-                    desktop.notify("Saved", "Document updated")
-                }
-            }
-        })
-        if !alive {
-            break
-        }
-    }
-    0
+fn configure_windows(_s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    sh.window(.Editor, "Editor", 480.0, 320.0)
+    sh.window(.Preview, "Preview", 320.0, 240.0)
 }
 
 fn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {
     match id {
         .Editor => v.button("save", "Save", Msg.Saved)
-        .Preview => v.text("saves", "Saves: \${s.saves}")
+        .Preview => v.text("saves", "Saves: \${s.saves}", ui.StyleId.none())
     }
+}
+
+fn on_msg(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        Msg.Saved => {
+            s.saves += 1
+            s.notify_pending = true
+        }
+    }
+}
+
+pub fn run_workspace() -> u8 needs { ui.WindowHost, ui.desktop.Host } {
+    let r = ui.app.Runner.open<WinId, Msg>()
+    defer r.close()
+
+    let state = State {}
+    loop {
+        let alive = r.next(mut state, configure_windows, draw_win, on_msg)
+        if state.notify_pending {
+            state.notify_pending = false
+            let note = ui.desktop.Notification {
+                title: "Saved"
+                body: "Document updated"
+                subtitle: .None
+                identifier: .None
+            }
+            let _ = try ui.desktop.notify(note)
+        }
+        if !alive {
+            break
+        }
+    }
+    0
 }`,
       cliCommand: 'blood check && blood test',
       verifyHints: [
         'Call `defer r.close()` immediately after `ui.app.Runner.open<WinId, Msg>()`.',
-        'Break out of `loop` when `r.next(...)` returns `false`.',
-        'Trigger `desktop.notify(...)` inside the `Msg.Saved` match arm.',
+        'Break out of `loop` when `r.next(mut state, configure_windows, draw_win, on_msg)` returns `false`.',
+        'Call `ui.desktop.notify(ui.desktop.Notification { title: "Saved", body: "Document updated", subtitle: .None, identifier: .None })` after `r.next` when `state.notify_pending` is true.',
       ],
     },
   },
@@ -1399,26 +1717,27 @@ fn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {
     track: 'native',
     moduleTitle: 'Multi-Window, Background & Terminal',
     order: 8,
-    title: 'Background Tasks with scope/fork & ui.inbox',
+    title: 'Background Tasks with scope/fork & Channel',
     summary:
-      'Keep scrolling and live resize smooth by running I/O in structured scope/fork workers, joining linear Task handles cleanly, and delivering results onto the UI thread via ui.inbox.',
+      'Keep scrolling and live resize smooth by running I/O in structured scope/fork workers, joining linear Task handles cleanly, and delivering results back to the UI thread via std.sync.Channel.',
     durationMin: 8,
     xp: 160,
-    concepts: ['scope / fork', 'std.tasks.Tasks', 'PoolTasks', 'ui.inbox', 'Task.join_ok'],
+    concepts: ['scope / fork', 'std.tasks.Tasks', 'PoolTasks', 'std.sync.Channel', 'Task.join_ok'],
     sections: [
       {
         kind: 'prose',
         heading: 'Offload blocking work with scope and fork',
         body: [
           'Blocking disk, network, or heavy CPU work inside `draw` or `on` stalls scrolling and live resize callbacks. Instead, spawn structured workers inside `scope { ... }` with `fork { ... }` under `needs { std.tasks.Tasks }` — backed by `std.tasks.PoolTasks` at runtime or `std.tasks.Tasks.Deterministic` in tests.',
-          'Workers may only touch `shareable` state (`Atomic`, `Mutex`, `Shared`). Because `fork` returns a linear `Task` handle, always consume it with `Task.join_ok(move task)` before `scope` exits.',
+          'Workers may only touch `shareable` state (`Atomic`, `Mutex`, `Shared`, `Channel`). Because `fork` returns a linear `Task` handle, always consume it with `Task.join_ok(move task)` before `scope` exits.',
         ],
       },
       {
         kind: 'prose',
-        heading: 'Deliver results safely through ui.inbox',
+        heading: 'Deliver background completions through std.sync.Channel',
         body: [
-          'Push finished results from a worker into `ui.inbox` (backed by `ui.inbox.darwin` on macOS). The inbox wakes the UI event loop so you can drain `rx.try_recv()` on the UI thread, mutate `AppState` without data races, and call `r.invalidate_all()` or `w.invalidate()`.',
+          'Blood 0.0.26 removed the separate `ui.inbox` package. Use `std.sync.Channel<T>` instead — a linear, thread-safe MPMC FIFO built directly into `std`. Create a bounded channel on the UI thread with `std.sync.Channel.new<JobResult>(16)`, borrow it into a worker inside `fork`, grab a producer handle with `ch.sink()`, and send results with `sink.try_send(...)`.',
+          'Always consume the producer handle with `std.sync.Sink.release(move sink)` before returning. Once workers join, call `std.sync.Channel.close(ch)`, drain items with `while (ch.try_recv() is .Ok(item))`, and consume the channel with `std.sync.Channel.release(move ch)`.',
         ],
       },
       {
@@ -1429,94 +1748,56 @@ fn draw_win(id: WinId, s: State, mut v: ui.View<Msg>) {
       },
       {
         kind: 'code',
-        title: 'Structured background loader with ui.inbox and Task.join_ok',
+        title: 'Structured background job delivering results via std.sync.Channel',
         filename: 'src/bg_loader.blood',
         caption:
-          'Spawn a named worker in `scope`, drain `ui.inbox` on the UI thread, and join the linear `Task` cleanly before exiting.',
+          'Borrow a `std.sync.Channel` into a named worker inside `scope`, acquire a `Sink`, send the result, join with `std.tasks.Task.join_ok`, then close, drain, and release.',
         code: `namespace bg_loader
 
-@derive(Copy, Eq, Hash)
-pub enum WinId {
-    Main
+@derive(Copy, Eq)
+pub struct JobResult {
+    tag: u32
+    payload_id: u64
 }
 
-@derive(Eq)
-pub enum Msg {
-    Loaded { content: str }
+fn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {
+    let sink = ch.sink()
+    let _ = sink.try_send(JobResult { tag: tag, payload_id: payload_id })
+    std.sync.Sink.release(move sink)
 }
 
-pub struct AppState {
-    text: str = "Loading..."
-    loading: bool = true
-}
+pub fn load_with_channel() -> Vec<JobResult> needs { std.tasks.Tasks } {
+    let ch = std.sync.Channel.new<JobResult>(16)
+    let out: Vec<JobResult> = []
 
-fn load_job(path: str, tx: ui.inbox.Sender<Msg>) needs { std.sys.Fs } {
-    let body = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } => "Failed to read file"
-        std.Malformed { .. } => "Invalid UTF-8"
-    }
-    tx.send(Msg.Loaded { content: body })
-}
-
-pub fn run_with_bg(
-    shell: ui.Shell,
-    tx: ui.inbox.Sender<Msg>,
-    rx: ui.inbox.Receiver<Msg>
-) -> u8 needs { std.tasks.Tasks, std.sys.Fs } {
-    let r = ui.app.Runner.open<WinId, Msg>()
-    defer r.close()
-
-    let state = AppState {}
     scope {
-        let task = fork { load_job("notes.md", tx) }
-        loop {
-            while rx.try_recv() is .Some(msg) {
-                match move msg {
-                    Msg.Loaded { content } => {
-                        state.text = content
-                        state.loading = false
-                        r.invalidate_all()
-                    }
-                }
-            }
-            let alive = r.next(mut state, shell, draw_win, { mut s, move msg, mut _cmds =>
-                match move msg {
-                    Msg.Loaded { content } => {
-                        s.text = content
-                        s.loading = false
-                    }
-                }
-            })
-            if !alive {
-                break
-            }
-        }
-        let _ = Task.join_ok(move task)
+        let task = fork { send_job_result(ch, 1, 42) }
+        std.tasks.Task.join_ok(move task)
     }
-    0
-}
 
-fn draw_win(_id: WinId, s: AppState, mut v: ui.View<Msg>) {
-    v.col("main", ui.Box { gap: 8.0 }) { mut v =>
-        v.text("status", if s.loading { "Loading..." } else { s.text })
+    std.sync.Channel.close(ch)
+    while (ch.try_recv() is .Ok(item)) {
+        out.push(item)
     }
+    std.sync.Channel.release(move ch)
+    out
 }`,
         highlights: [
           {
-            line: 18,
-            note: 'Put the background work in a named `fn` so `fork` never invokes an inline closure.',
+            line: 9,
+            note: 'Put background work in a named `fn` so `fork` never invokes an inline closure; acquire `ch.sink()` inside the worker and release it with `Sink.release(move sink)`.',
           },
           {
-            line: 36,
-            note: '`fork` runs `load_job` off the UI thread and returns a linear `Task` handle.',
+            line: 16,
+            note: '`std.sync.Channel.new<JobResult>(16)` creates a bounded MPMC FIFO directly in `std` (no external package needed).',
           },
           {
-            line: 38,
-            note: 'Draining `rx.try_recv()` on the UI thread keeps all `AppState` mutations race-free.',
+            line: 20,
+            note: '`fork` borrows `ch` cleanly and returns a linear `Task` consumed by `std.tasks.Task.join_ok`.',
           },
           {
-            line: 59,
-            note: '`Task.join_ok(move task)` consumes the linear handle cleanly before `scope` exits.',
+            line: 24,
+            note: 'Close `ch` to signal completion, drain with `while (ch.try_recv() is .Ok(item))`, and consume with `Channel.release(move ch)`.',
           },
         ],
       },
@@ -1528,33 +1809,36 @@ fn draw_win(_id: WinId, s: AppState, mut v: ui.View<Msg>) {
     // Blocks rendering, input, and live resize callbacks!
     s.text = std.sys.Fs.read_text("huge.log") ?? ""
 }`,
-        preferLabel: 'Offloading to a named worker via scope/fork and ui.inbox',
-        prefer: `fn load_log(path: str, tx: ui.inbox.Sender<Msg>) needs { std.sys.Fs } {
-    let body = std.sys.Fs.read_text(path) ?? ""
-    tx.send(Msg.Loaded { content: body })
+        preferLabel: 'Offloading to a named worker via scope/fork and Channel',
+        prefer: `fn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {
+    let sink = ch.sink()
+    let _ = sink.try_send(JobResult { tag: tag, payload_id: payload_id })
+    std.sync.Sink.release(move sink)
 }
 
-// Inside scope:
-let task = fork { load_log("huge.log", tx) }
-// ... UI loop drains rx.try_recv() ...
-let _ = Task.join_ok(move task)`,
-        note: 'Offloading I/O through `scope`/`fork` and delivering results via `ui.inbox` keeps frame times flat and guarantees deterministic worker shutdown.',
+let task = fork { send_job_result(ch, 1, 42) }
+std.tasks.Task.join_ok(move task)
+std.sync.Channel.close(ch)
+while (ch.try_recv() is .Ok(item)) {
+    out.push(item)
+}`,
+        note: 'Offloading work through `scope`/`fork` and delivering typed results via `std.sync.Channel` keeps frame times flat and guarantees deterministic worker shutdown.',
       },
     ],
     quiz: [
       {
         kind: 'choice',
         id: 'native-bg-inbox-q1',
-        prompt: 'What is the role of `ui.inbox` in a `pkg/ui` application?',
+        prompt: 'What is the canonical Blood 0.0.26 primitive for delivering background task results back to the UI thread?',
         options: [
-          'It replaces `std.Map` for storing UI styles',
-          'It delivers background task results safely onto the UI thread and wakes the event loop',
-          'It compiles Metal shaders ahead of time',
-          'It parses keyboard escape sequences for `pkg/tui`',
+          'Mutating `State` directly inside `fork { ... }`',
+          '`std.sync.Channel<T>` paired with `ch.sink()` and `try_recv()`',
+          'Writing raw pointers through `std.Map`',
+          'Calling `std.sys.Fs.read_text` inside `draw`',
         ],
         answerIndex: 1,
         explanation:
-          '`ui.inbox` (and `ui.inbox.darwin` on macOS) bridges background worker tasks back to the UI thread cleanly so state updates never race with `draw`.',
+          'In Blood 0.0.26 (`ui.inbox` was removed), `std.sync.Channel<T>` is the built-in linear MPMC mailbox for sending owned results safely between workers and the UI thread.',
       },
       {
         kind: 'choice',
@@ -1572,56 +1856,87 @@ let _ = Task.join_ok(move task)`,
       },
     ],
     challenge: {
-      title: 'Deterministic Background Loader',
-      goal: 'Structure a `scope` that spawns a named `fetch_title` task via `fork`, sends `Msg.Loaded` through `ui.inbox.Sender<Msg>`, guards `Runner` with `defer r.close()`, and joins the linear `Task` with `Task.join_ok(move task)`.',
+      title: 'Deterministic Background Job with Channel',
+      goal: 'Create a bounded `std.sync.Channel<JobResult>`, spawn a named `send_job_result` worker inside `scope` via `fork`, join it with `std.tasks.Task.join_ok(move task)`, close/drain the channel with `try_recv()`, and release the linear handle.',
+      packageBlood: `Package {
+    name: "native_bg_channel"
+}
+`,
       starterCode: `namespace loader
 
-@derive(Copy, Eq, Hash)
-pub enum WinId { Main }
-
-@derive(Eq)
-pub enum Msg {
-    Loaded { title: str }
+@derive(Copy, Eq)
+pub struct JobResult {
+    tag: u32
+    payload_id: u64
 }
 
-fn fetch_title(tx: ui.inbox.Sender<Msg>) {
-    // TODO: send Msg.Loaded { title: "Blood Native" }
-    let _ = tx
+fn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {
+    // TODO: acquire ch.sink(), try_send JobResult, and release the sink
+    let _ = ch
+    let _ = tag
+    let _ = payload_id
 }
 
-pub fn start(tx: ui.inbox.Sender<Msg>) needs { std.tasks.Tasks } {
-    let r = ui.app.Runner.open<WinId, Msg>()
-    // TODO: defer r.close(), fork fetch_title inside scope, and join with Task.join_ok
-    let _ = tx
-    let _ = r
+pub fn start_and_drain() -> Vec<JobResult> needs { std.tasks.Tasks } {
+    let ch = std.sync.Channel.new<JobResult>(16)
+    let out: Vec<JobResult> = []
+    // TODO: scope/fork send_job_result(ch, 1, 42), join_ok, close, drain with try_recv, release ch
+    std.sync.Channel.release(move ch)
+    out
+}
+
+test "delivers background job result through Channel" {
+    let results = provide { std.tasks.Tasks.Deterministic } {
+        start_and_drain()
+    }
+    assert results.len() == 1
+    assert results[0].tag == 1
+    assert results[0].payload_id == 42
 }`,
       solutionCode: `namespace loader
 
-@derive(Copy, Eq, Hash)
-pub enum WinId { Main }
-
-@derive(Eq)
-pub enum Msg {
-    Loaded { title: str }
+@derive(Copy, Eq)
+pub struct JobResult {
+    tag: u32
+    payload_id: u64
 }
 
-fn fetch_title(tx: ui.inbox.Sender<Msg>) {
-    tx.send(Msg.Loaded { title: "Blood Native" })
+fn send_job_result(ch: std.sync.Channel<JobResult>, tag: u32, payload_id: u64) {
+    let sink = ch.sink()
+    let _ = sink.try_send(JobResult { tag: tag, payload_id: payload_id })
+    std.sync.Sink.release(move sink)
 }
 
-pub fn start(tx: ui.inbox.Sender<Msg>) needs { std.tasks.Tasks } {
-    let r = ui.app.Runner.open<WinId, Msg>()
-    defer r.close()
+pub fn start_and_drain() -> Vec<JobResult> needs { std.tasks.Tasks } {
+    let ch = std.sync.Channel.new<JobResult>(16)
+    let out: Vec<JobResult> = []
+
     scope {
-        let task = fork { fetch_title(tx) }
-        let _ = Task.join_ok(move task)
+        let task = fork { send_job_result(ch, 1, 42) }
+        std.tasks.Task.join_ok(move task)
     }
+
+    std.sync.Channel.close(ch)
+    while (ch.try_recv() is .Ok(item)) {
+        out.push(item)
+    }
+    std.sync.Channel.release(move ch)
+    out
+}
+
+test "delivers background job result through Channel" {
+    let results = provide { std.tasks.Tasks.Deterministic } {
+        start_and_drain()
+    }
+    assert results.len() == 1
+    assert results[0].tag == 1
+    assert results[0].payload_id == 42
 }`,
       cliCommand: 'blood check && blood test',
       verifyHints: [
-        'Call `defer r.close()` immediately after `ui.app.Runner.open<WinId, Msg>()`.',
-        'Call the named `fetch_title` function inside `fork { ... }` instead of an inline closure.',
-        'Consume the linear `Task` handle with `Task.join_ok(move task)` before `scope` ends.',
+        'Borrow `ch` into `fork { send_job_result(ch, 1, 42) }` — non-Copy handles like `Sink` cannot be moved directly into a `fork` capture.',
+        'Inside `send_job_result`, call `let sink = ch.sink()`, `sink.try_send(...)`, and `std.sync.Sink.release(move sink)`.',
+        'After `scope`, call `std.sync.Channel.close(ch)`, loop `while (ch.try_recv() is .Ok(item))`, and consume `ch` with `std.sync.Channel.release(move ch)`.',
       ],
     },
   },
@@ -1668,7 +1983,7 @@ pub fn start(tx: ui.inbox.Sender<Msg>) needs { std.tasks.Tasks } {
         title: 'Minimal pkg/tui view and runtime setup',
         filename: 'src/status_tui.blood',
         caption:
-          'Plain `v.col` and `v.row` need no keys; `v.button` takes a key and attaches `v.on_click` inside its `{ mut v => ... }` block.',
+          'Plain `v.col` and `v.row` need no keys; `v.button` takes a key, label, and `move on_press: Msg` directly.',
         code: `namespace status_tui
 
 @derive(Copy, Eq)
@@ -1686,23 +2001,19 @@ pub fn draw(s: State, mut v: tui.View<Msg>) {
         v.row(tui.Box { gap: 2 }) { mut v =>
             let title = ui.tokens.fit(s.host, 20, .Middle)
             v.text(title)
-            v.button("refresh", "Refresh") { mut v =>
-                v.on_click(Msg.Refresh)
-            }
-            v.button("quit", "Quit") { mut v =>
-                v.on_click(Msg.Quit)
-            }
+            v.button("refresh", "Refresh", Msg.Refresh)
+            v.button("quit", "Quit", Msg.Quit)
         }
     }
 }
 
-pub fn start(cols: u16, rows: u16) -> tui.Runtime<Msg> {
-    tui.Runtime.new<Msg>(cols, rows, .Dark, .Default, .Default)
+pub fn start(cols: u16, rows: u16, caps: terminal.Caps, cfg: tui.RunConfig) -> tui.Runtime<Msg> {
+    tui.Runtime.new<Msg>(cols, rows, .Dark, caps, cfg)
 }`,
         highlights: [
           {
             line: 13,
-            note: 'Take `mut v: tui.View<Msg>` and pass `{ mut v => ... }` into every scoped builder.',
+            note: 'Take `mut v: tui.View<Msg>` and pass `{ mut v => ... }` into every scoped container builder.',
           },
           {
             line: 16,
@@ -1710,11 +2021,11 @@ pub fn start(cols: u16, rows: u16) -> tui.Runtime<Msg> {
           },
           {
             line: 18,
-            note: '`v.button` is a stateful leaf, so it requires a `key: str` and binds `v.on_click` inside its block.',
+            note: '`v.button` is a stateful leaf: pass `key`, `label`, and `Msg` directly (no closure required).',
           },
           {
-            line: 29,
-            note: '`tui.Runtime.new<Msg>` initializes the retained-frame terminal runtime with zero C.',
+            line: 24,
+            note: '`tui.Runtime.new<Msg>` initializes the retained-frame terminal runtime with `terminal.Caps` and `tui.RunConfig`.',
           },
         ],
       },
@@ -1746,7 +2057,30 @@ pub fn start(cols: u16, rows: u16) -> tui.Runtime<Msg> {
     ],
     challenge: {
       title: 'TUI Toolbar with Truncated Path',
-      goal: 'Write a `draw` function taking `mut v: tui.View<Msg>` that fits `s.path` to 24 cells with `ui.tokens.fit(..., .Middle)` and renders `"clear"` and `"quit"` buttons wired with `v.on_click`.',
+      goal: 'Write a `draw` function taking `mut v: tui.View<Msg>` that fits `s.path` to 24 cells with `ui.tokens.fit(..., .Middle)` and renders `"clear"` and `"quit"` buttons with `v.button(key, label, msg)`.',
+      packageBlood: `Package {
+    name: "native_tui_basics"
+    deps: [
+        Dep {
+            name: "tui"
+            source: .Blood
+            caps: [.Env]
+            allow_ffi: true
+        }
+        Dep {
+            name: "ui.tokens"
+            source: .Blood
+        }
+    ]
+    grants: [
+        Grant {
+            via: ["tui", "terminal"]
+            caps: [.Env]
+            allow_ffi: true
+        }
+    ]
+}
+`,
       starterCode: `namespace toolbar_tui
 
 @derive(Copy, Eq)
@@ -1780,19 +2114,15 @@ pub fn draw(s: State, mut v: tui.View<Msg>) {
     v.row(tui.Box { gap: 2 }) { mut v =>
         let label = ui.tokens.fit(s.path, 24, .Middle)
         v.text(label)
-        v.button("clear", "Clear") { mut v =>
-            v.on_click(Msg.Clear)
-        }
-        v.button("quit", "Quit") { mut v =>
-            v.on_click(Msg.Quit)
-        }
+        v.button("clear", "Clear", Msg.Clear)
+        v.button("quit", "Quit", Msg.Quit)
     }
 }`,
       cliCommand: 'blood check && blood test',
       verifyHints: [
-        'Use `mut v: tui.View<Msg>` and `{ mut v => ... }` on `v.row` and both `v.button` blocks.',
+        'Use `mut v: tui.View<Msg>` and `{ mut v => ... }` on `v.row`.',
         'Truncate `s.path` with `ui.tokens.fit(s.path, 24, .Middle)` before calling `v.text`.',
-        'Pass explicit keys `"clear"` and `"quit"` to `v.button` and call `v.on_click(...)`.',
+        'Pass explicit keys `"clear"` and `"quit"` and messages `Msg.Clear` and `Msg.Quit` directly to `v.button`.',
       ],
     },
   },
@@ -1812,8 +2142,8 @@ pub fn draw(s: State, mut v: tui.View<Msg>) {
         kind: 'prose',
         heading: 'Virtualize huge lists and neutralize untrusted text',
         body: [
-          'Rendering every line of a 100,000-row log stalls any terminal. Call `s.rows.visible_range(viewport_h, overscan)` on `tui.VList` and mount only `vr.first..vr.end` inside `v.scroll("log", vr.offset_y - vr.first_y)`.',
-          'External logs or network text can hide ANSI or OSC 52 escape sequences that hijack a terminal. Always check `terminal.has_term_hazard(line)`, run `terminal.sanitize(line)`, and render via `v.text_untrusted(...)`.',
+          'Rendering every line of a 100,000-row log stalls any terminal. Call `s.rows.visible_range(viewport_h, overscan)` on `tui.VList` and mount only `vr.first..vr.end` inside `v.scroll("log", tui.Scroll { offset_y: dy })`.',
+          'External logs or network text can hide ANSI or OSC 52 escape sequences that hijack a terminal. Always check `terminal.has_term_hazard(line)`, run `terminal.sanitize(line)` (on an owned `str` from `get_cloned`), and render via `v.text_untrusted(...)`.',
         ],
       },
       {
@@ -1835,16 +2165,17 @@ pub struct LogState {
     lines: Vec<str>
 }
 
-pub fn draw(s: LogState, mut v: tui.View<Msg>, viewport_h: u64) {
+pub fn draw(s: LogState, mut v: tui.View<Msg>, viewport_h: i64) {
     v.col(tui.Box { gap: 1 }) { mut v =>
         let vr = s.rows.visible_range(viewport_h, 4)
-        v.scroll("log_scroll", vr.offset_y - vr.first_y) { mut v =>
+        let dy = if vr.offset_y > vr.first_y { (vr.offset_y - vr.first_y).to_u32() } else { 0 }
+        v.scroll("log_scroll", tui.Scroll { offset_y: dy }) { mut v =>
             for i in vr.first..vr.end {
-                if s.lines.get_view(i) is .Some(line) {
+                if s.lines.get_cloned(i) is .Some(line) {
                     let safe = if terminal.has_term_hazard(line) {
                         terminal.sanitize(line)
                     } else {
-                        line.to_owned()
+                        line
                     }
                     let clipped = ui.tokens.fit(safe, 76, .Middle)
                     v.text_untrusted(clipped)
@@ -1859,15 +2190,15 @@ pub fn draw(s: LogState, mut v: tui.View<Msg>, viewport_h: u64) {
             note: '`visible_range(viewport_h, 4)` returns only the rows near the current viewport.',
           },
           {
-            line: 17,
-            note: 'Offset `v.scroll` by `vr.offset_y - vr.first_y` so scrollbars stay exact.',
+            line: 18,
+            note: 'Pass `tui.Scroll { offset_y: dy }` to `v.scroll` so scrollbars stay exact.',
           },
           {
             line: 20,
-            note: '`terminal.has_term_hazard` + `terminal.sanitize` strip unsafe control sequences.',
+            note: '`get_cloned(i)` yields an owned `str` for `terminal.has_term_hazard` and `terminal.sanitize`.',
           },
           {
-            line: 26,
+            line: 27,
             note: '`v.text_untrusted` guarantees external strings cannot emit raw terminal escapes.',
           },
         ],
@@ -1890,9 +2221,10 @@ pub fn draw(s: LogState, mut v: tui.View<Msg>, viewport_h: u64) {
 }`,
         preferLabel: 'Virtualizing with VList and sanitizing for v.text_untrusted',
         prefer: `let vr = s.rows.visible_range(viewport_h, 4)
-v.scroll("log", vr.offset_y - vr.first_y) { mut v =>
+let dy = if vr.offset_y > vr.first_y { (vr.offset_y - vr.first_y).to_u32() } else { 0 }
+v.scroll("log", tui.Scroll { offset_y: dy }) { mut v =>
     for i in vr.first..vr.end {
-        if s.lines.get_view(i) is .Some(line) {
+        if s.lines.get_cloned(i) is .Some(line) {
             let safe = terminal.sanitize(line)
             v.text_untrusted(safe)
         }
@@ -1931,7 +2263,25 @@ v.scroll("log", vr.offset_y - vr.first_y) { mut v =>
     ],
     challenge: {
       title: 'Safe Virtualized Row List',
-      goal: 'Render a `tui.VList` slice inside `v.scroll` using `mut v: tui.View<u8>`, `visible_range(20, 2)`, `vr.offset_y - vr.first_y`, `lines.get_view(i)`, `terminal.sanitize`, and `v.text_untrusted`.',
+      goal: 'Render a `tui.VList` slice inside `v.scroll("rows", tui.Scroll { offset_y: dy })` using `mut v: tui.View<u8>`, `visible_range(20, 2)`, `lines.get_cloned(i)`, `terminal.sanitize`, and `v.text_untrusted`.',
+      packageBlood: `Package {
+    name: "native_tui_vlist_terminal"
+    deps: [
+        Dep {
+            name: "tui"
+            source: .Blood
+            caps: [.Env]
+            allow_ffi: true
+        }
+        Dep {
+            name: "terminal"
+            source: .Blood
+            caps: [.Env]
+            allow_ffi: true
+        }
+    ]
+}
+`,
       starterCode: `namespace log_list
 
 pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
@@ -1946,9 +2296,10 @@ pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
 
 pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
     let vr = rows.visible_range(20, 2)
-    v.scroll("rows", vr.offset_y - vr.first_y) { mut v =>
+    let dy = if vr.offset_y > vr.first_y { (vr.offset_y - vr.first_y).to_u32() } else { 0 }
+    v.scroll("rows", tui.Scroll { offset_y: dy }) { mut v =>
         for i in vr.first..vr.end {
-            if lines.get_view(i) is .Some(line) {
+            if lines.get_cloned(i) is .Some(line) {
                 let safe = terminal.sanitize(line)
                 v.text_untrusted(safe)
             }
@@ -1958,8 +2309,8 @@ pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
       cliCommand: 'blood check && blood test',
       verifyHints: [
         'Use `mut v: tui.View<u8>` and `{ mut v => ... }` for the `v.scroll` closure.',
-        'Call `rows.visible_range(20, 2)` and pass `vr.offset_y - vr.first_y` to `v.scroll`.',
-        'Borrow each line with `lines.get_view(i)`, sanitize with `terminal.sanitize`, and render with `v.text_untrusted`.',
+        'Call `rows.visible_range(20, 2)` and pass `tui.Scroll { offset_y: dy }` to `v.scroll`.',
+        'Clone each line with `lines.get_cloned(i)`, sanitize with `terminal.sanitize`, and render with `v.text_untrusted`.',
       ],
     },
   },
@@ -1970,16 +2321,16 @@ pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
     order: 11,
     title: 'Headless FakeShell & Zero-Alloc Frame Checks',
     summary:
-      'Test full pkg/ui apps on headless CI without a GPU using FakeShell, Window.headless, and OutlineText, and prove zero steady-state heap allocations with std.perf.heap_allocs().',
+      'Test full pkg/ui apps on headless CI without a GPU using FakeShell, ui.Scene.open, and OutlineText, and prove zero steady-state heap allocations with std.perf.heap_allocs().',
     durationMin: 7,
     xp: 170,
-    concepts: ['ui.FakeShell', 'Window.headless', 'OutlineText', 'std.perf.heap_allocs', '@budget'],
+    concepts: ['ui.FakeShell', 'ui.Scene.open', 'OutlineText', 'std.perf.heap_allocs', '@budget'],
     sections: [
       {
         kind: 'prose',
         heading: 'Headless CI testing without a display server',
         body: [
-          'Native UI apps in Blood are tested like ordinary libraries. Combine `ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}` to dispatch messages, render frames, and assert state on any headless CI runner with no GPU.',
+          'Native UI apps in Blood are tested like ordinary libraries. Combine `ui.FakeShell {}`, `ui.Scene.open<Msg>(cap, w, h)`, and `ui.OutlineText { advance, line, ascent, cap }` to dispatch messages, step frames with `ui.Scene.step_outline`, and assert state on any headless CI runner with no GPU.',
           'Keep assertions on public APIs (`ui.dispatch`, `v.measure_text`, `v.measure_bytes`) and never write directly to `Window.core.fb` or `sh.a11y_*`.',
         ],
       },
@@ -1987,8 +2338,8 @@ pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
         kind: 'prose',
         heading: 'Proving zero-alloc frames with std.perf.heap_allocs()',
         body: [
-          'Blood exposes monotonic per-thread counters in `std.perf`: `std.perf.heap_allocs()`, `std.perf.heap_bytes()`, and `std.perf.buffer_copies()`. Because these counters are cumulative and never reset automatically, always compare a `before` and `after` delta.',
-          'Warm the frame twice with `w.invalidate()` so one-time layout, style, and font caches settle, then capture `let before = std.perf.heap_allocs()`, render once, and assert `std.perf.heap_allocs() == before`.',
+          'Blood exposes monotonic per-thread counters in `std.perf`: `std.perf.heap_allocs()` and `std.perf.heap_bytes()`. Because these counters are cumulative and never reset automatically, always compare a `before` and `after` delta.',
+          'Warm the frame twice with `w.invalidate()` so one-time layout, style, and font caches settle, then capture `let before = std.perf.heap_allocs()`, step once, and assert `std.perf.heap_allocs() == before`.',
         ],
       },
       {
@@ -1996,46 +2347,69 @@ pub fn draw_rows(rows: tui.VList, lines: Vec<str>, mut v: tui.View<u8>) {
         title: 'Prove zero heap allocations on steady-state frames',
         filename: 'src/app_tests.blood',
         caption:
-          'Dispatch through `ui.dispatch`, warm twice with `w.invalidate()`, and assert that the `std.perf.heap_allocs()` delta is zero.',
+          'Implement `ui.App<Msg>` on `Prefs`, dispatch through `ui.dispatch`, warm twice with `w.invalidate()`, and assert that the `std.perf.heap_allocs()` delta is zero.',
         code: `namespace app
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Flip
+}
+
+@derive(Copy)
+pub struct Prefs {
+    checked: bool = false
+}
+
+impl ui.App<Msg> for Prefs {
+    fn draw(s: Prefs, mut v: ui.View<Msg>) {
+        v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
+        }
+    }
+
+    fn on(mut s: Prefs, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Flip => s.checked = !s.checked
+        }
+    }
+}
 
 test "steady-state frame allocates zero heap bytes" {
     let sh = ui.FakeShell {}
-    let w = ui.Window.headless(.Dark)
-    let text = ui.OutlineText {}
-    let app = ui.App.new(Prefs {}, draw, on)
+    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)
+    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }
+    let state = Prefs {}
 
-    ui.dispatch(mut w, mut app, Msg.Flip)
-    assert(app.state.checked)
+    ui.dispatch(mut w, mut state, Msg.Flip)
+    assert(state.checked)
 
-    // Warm twice so font, layout, and style caches reach steady state
-    w.render_with(mut sh, text, mut app)
+    // Warm twice so layout and style caches reach steady state
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
 
     // std.perf.heap_allocs() is cumulative: always compare deltas
     let before = std.perf.heap_allocs()
-    w.render_with(mut sh, text, mut app)
-    let after = std.perf.heap_allocs()
-    assert(after == before)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
+    assert(std.perf.heap_allocs() == before)
 }`,
         highlights: [
           {
-            line: 4,
-            note: '`ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}` need no GPU or system fonts.',
+            line: 13,
+            note: 'Implement `ui.App<Msg>` directly on your state struct so `ui.dispatch` and `step_outline` can drive it.',
           },
           {
-            line: 9,
+            line: 28,
+            note: '`ui.FakeShell {}`, `ui.Scene.open<Msg>(...)`, and `ui.OutlineText { ... }` need no GPU or system fonts.',
+          },
+          {
+            line: 33,
             note: '`ui.dispatch` exercises the exact same message path used by desktop, iOS, and Web hosts.',
           },
           {
-            line: 13,
-            note: 'Warming twice plus `w.invalidate()` isolates steady-state rendering from one-time cache growth.',
-          },
-          {
-            line: 19,
-            note: 'Capture `before` from `std.perf.heap_allocs()` and assert `after == before`.',
+            line: 43,
+            note: 'Capture `before` from `std.perf.heap_allocs()` after warming twice and assert zero delta.',
           },
         ],
       },
@@ -2050,17 +2424,17 @@ test "steady-state frame allocates zero heap bytes" {
         title: 'Measuring steady-state frame allocations accurately',
         avoidLabel: 'Checking the raw counter on a cold first frame',
         avoid: `// Wrong: first frame populates caches, and counter is cumulative!
-w.render_with(mut sh, text, mut app)
+let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
 assert(std.perf.heap_allocs() == 0)`,
         preferLabel: 'Warming twice, invalidating, and comparing the delta',
-        prefer: `w.render_with(mut sh, text, mut app)
+        prefer: `let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
 w.invalidate()
-w.render_with(mut sh, text, mut app)
+let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
 w.invalidate()
 let before = std.perf.heap_allocs()
-w.render_with(mut sh, text, mut app)
+let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
 assert(std.perf.heap_allocs() == before)`,
-        note: '`std.perf.heap_allocs()`, `heap_bytes()`, and `buffer_copies()` never reset automatically. Warm twice, invalidate, and assert zero delta.',
+        note: '`std.perf.heap_allocs()` and `heap_bytes()` never reset automatically. Warm twice, invalidate, and assert zero delta.',
       },
     ],
     quiz: [
@@ -2083,17 +2457,17 @@ assert(std.perf.heap_allocs() == before)`,
         id: 'native-headless-zero-alloc-q2',
         prompt: 'Fix this allocation check so it compares a delta after warming instead of asserting the cumulative counter equals zero.',
         brokenCode: `test "zero alloc frame" {
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     assert(std.perf.heap_allocs() == 0)
 }`,
-        hint: 'Warm twice with `w.invalidate()`, capture `let before = std.perf.heap_allocs()`, render once, and assert `std.perf.heap_allocs() == before`.',
+        hint: 'Warm twice with `w.invalidate()`, capture `let before = std.perf.heap_allocs()`, step once, and assert `std.perf.heap_allocs() == before`.',
         solutionCode: `test "zero alloc frame" {
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
     let before = std.perf.heap_allocs()
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     assert(std.perf.heap_allocs() == before)
 }`,
         explanation:
@@ -2104,48 +2478,108 @@ assert(std.perf.heap_allocs() == before)`,
     ],
     challenge: {
       title: 'Headless Zero-Alloc Regression Test',
-      goal: 'Write a `test` block that creates `ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}`, dispatches `Msg.Flip` via `ui.dispatch`, warms twice with `w.invalidate()`, and asserts `std.perf.heap_allocs() == before`.',
+      goal: 'Complete the `test` block using `ui.FakeShell {}`, `ui.Scene.open<Msg>(256, 360.0, 220.0)`, and `ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }` to dispatch `Msg.Flip`, warm twice with `w.invalidate()`, and assert `std.perf.heap_allocs() == before`.',
+      packageBlood: `Package {
+    name: "native_headless_zero_alloc"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace app
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Flip
+}
+
+@derive(Copy)
+pub struct Prefs {
+    checked: bool = false
+}
+
+impl ui.App<Msg> for Prefs {
+    fn draw(s: Prefs, mut v: ui.View<Msg>) {
+        v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
+        }
+    }
+
+    fn on(mut s: Prefs, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Flip => s.checked = !s.checked
+        }
+    }
+}
 
 test "flip and steady-state zero alloc" {
     let sh = ui.FakeShell {}
-    let w = ui.Window.headless(.Dark)
-    let text = ui.OutlineText {}
-    let app = ui.App.new(Prefs {}, draw, on)
+    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)
+    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }
+    let state = Prefs {}
 
-    // TODO: dispatch Msg.Flip, assert app.state.checked
-    // TODO: warm twice with w.invalidate()
+    // TODO: dispatch Msg.Flip, assert state.checked
+    // TODO: warm twice with ui.Scene.step_outline + w.invalidate()
     // TODO: assert std.perf.heap_allocs() delta is 0
     let _ = sh
     let _ = w
     let _ = text
-    let _ = app
+    let _ = state
 }`,
       solutionCode: `namespace app
 
+@derive(Copy, Eq)
+pub enum Msg {
+    Flip
+}
+
+@derive(Copy)
+pub struct Prefs {
+    checked: bool = false
+}
+
+impl ui.App<Msg> for Prefs {
+    fn draw(s: Prefs, mut v: ui.View<Msg>) {
+        v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.switch(mut v, "toggle", "Notifications", s.checked, Msg.Flip, .Dark)
+        }
+    }
+
+    fn on(mut s: Prefs, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Flip => s.checked = !s.checked
+        }
+    }
+}
+
 test "flip and steady-state zero alloc" {
     let sh = ui.FakeShell {}
-    let w = ui.Window.headless(.Dark)
-    let text = ui.OutlineText {}
-    let app = ui.App.new(Prefs {}, draw, on)
+    let w = ui.Scene.open<Msg>(256, 360.0, 220.0)
+    let text = ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }
+    let state = Prefs {}
 
-    ui.dispatch(mut w, mut app, Msg.Flip)
-    assert(app.state.checked)
+    ui.dispatch(mut w, mut state, Msg.Flip)
+    assert(state.checked)
 
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     w.invalidate()
 
     let before = std.perf.heap_allocs()
-    w.render_with(mut sh, text, mut app)
+    let _ = ui.Scene.step_outline(mut w, state, mut sh, text)
     assert(std.perf.heap_allocs() == before)
 }`,
       cliCommand: 'blood test -k "steady-state"',
       verifyHints: [
-        'Use `ui.FakeShell {}`, `ui.Window.headless(.Dark)`, and `ui.OutlineText {}`.',
-        'Call `ui.dispatch(mut w, mut app, Msg.Flip)` and assert `app.state.checked`.',
-        'Warm twice, call `w.invalidate()`, and assert `std.perf.heap_allocs() == before`.',
+        'Use `ui.FakeShell {}`, `ui.Scene.open<Msg>(256, 360.0, 220.0)`, and `ui.OutlineText { advance: 8.0, line: 16.0, ascent: 12.0, cap: 10.0 }`.',
+        'Call `ui.dispatch(mut w, mut state, Msg.Flip)` and assert `state.checked`.',
+        'Warm twice with `ui.Scene.step_outline` + `w.invalidate()`, and assert `std.perf.heap_allocs() == before`.',
       ],
     },
   },
@@ -2201,32 +2635,34 @@ pub struct Counter {
     value: u64 = 0
 }
 
-pub fn draw(s: Counter, mut v: ui.View<Msg>) {
-    v.col("counter", ui.Box { gap: 8.0 }) { mut v =>
-        v.text("val", "Count: \${s.value}")
-        v.button("inc", "+1", Msg.Increment)
-        v.button("reset", "Reset", Msg.Reset)
+impl ui.App<Msg> for Counter {
+    fn draw(s: Counter, mut v: ui.View<Msg>) {
+        v.col("counter", ui.Box { gap: 8.0 }) { mut v =>
+            v.text("val", "Count: \${s.value}", ui.StyleId.none())
+            v.button("inc", "+1", Msg.Increment)
+            v.button("reset", "Reset", Msg.Reset)
+        }
+    }
+
+    fn on(mut s: Counter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            Msg.Increment => s.value += 1
+            Msg.Reset => s.value = 0
+        }
     }
 }
 
-pub fn on(mut s: Counter, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    match move msg {
-        Msg.Increment => s.value += 1
-        Msg.Reset => s.value = 0
-    }
-}
-
-pub fn make_app() -> ui.App<Msg> {
-    ui.App.new(Counter {}, draw, on)
+pub fn make_app() -> Counter {
+    Counter {}
 }`,
         highlights: [
           {
             line: 14,
-            note: '`draw` and `on` reference only `pkg/ui` — zero macOS, iOS, or Web imports.',
+            note: '`impl ui.App<Msg> for Counter` references only `pkg/ui` — zero macOS, iOS, or Web imports.',
           },
           {
-            line: 29,
-            note: '`ui.App.new(Counter {}, draw, on)` plugs directly into desktop, `ui.ios.Surface`, `ui.web.Surface`, or `FakeShell`.',
+            line: 31,
+            note: '`make_app()` returns your `Counter` state directly for desktop, `ui.ios.Surface`, `ui.web.Surface`, or `FakeShell`.',
           },
         ],
       },
@@ -2284,7 +2720,19 @@ pub fn make_app() -> ui.App<Msg> {
     ],
     challenge: {
       title: 'Portable ui.App<Msg> Factory & Dispatch Test',
-      goal: 'Write a platform-free `make_app()` factory and a headless `test` that dispatches `Msg.Increment` twice via `ui.dispatch` and asserts `app.state.value == 2`.',
+      goal: 'Implement `ui.App<Msg>` for `Counter`, return `Counter {}` from `make_app()`, and write a headless `test` that dispatches `Msg.Increment` twice via `ui.dispatch` and asserts `app.value == 2`.',
+      packageBlood: `Package {
+    name: "native_cross_platform_ship"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace portable
 
 @derive(Copy, Eq)
@@ -2297,23 +2745,24 @@ pub struct Counter {
     value: u64 = 0
 }
 
-fn draw(s: Counter, mut v: ui.View<Msg>) {
-    v.text("val", "Count: \${s.value}")
-}
+impl ui.App<Msg> for Counter {
+    fn draw(s: Counter, mut v: ui.View<Msg>) {
+        v.text("val", "Count: \${s.value}", ui.StyleId.none())
+    }
 
-fn on(mut s: Counter, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    match move msg {
-        Msg.Increment => s.value += 1
+    fn on(mut s: Counter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Increment => s.value += 1
+        }
     }
 }
 
-pub fn make_app() -> ui.App<Msg> {
-    // TODO: return ui.App.new(Counter {}, draw, on)
-    ui.App.new(Counter {}, draw, on)
+pub fn make_app() -> Counter {
+    Counter {}
 }
 
 test "portable dispatch increments twice" {
-    // TODO: create ui.Window.headless(.Dark) and make_app(), dispatch Msg.Increment twice, assert value == 2
+    // TODO: create ui.Scene.open<Msg>(256, 320.0, 200.0) and make_app(), dispatch Msg.Increment twice, assert app.value == 2
 }`,
       solutionCode: `namespace portable
 
@@ -2327,32 +2776,34 @@ pub struct Counter {
     value: u64 = 0
 }
 
-fn draw(s: Counter, mut v: ui.View<Msg>) {
-    v.text("val", "Count: \${s.value}")
-}
+impl ui.App<Msg> for Counter {
+    fn draw(s: Counter, mut v: ui.View<Msg>) {
+        v.text("val", "Count: \${s.value}", ui.StyleId.none())
+    }
 
-fn on(mut s: Counter, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    match move msg {
-        Msg.Increment => s.value += 1
+    fn on(mut s: Counter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Increment => s.value += 1
+        }
     }
 }
 
-pub fn make_app() -> ui.App<Msg> {
-    ui.App.new(Counter {}, draw, on)
+pub fn make_app() -> Counter {
+    Counter {}
 }
 
 test "portable dispatch increments twice" {
-    let w = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<Msg>(256, 320.0, 200.0)
     let app = make_app()
     ui.dispatch(mut w, mut app, Msg.Increment)
     ui.dispatch(mut w, mut app, Msg.Increment)
-    assert(app.state.value == 2)
+    assert(app.value == 2)
 }`,
       cliCommand: 'blood test -k "portable dispatch" && blood check',
       verifyHints: [
-        'Return `ui.App.new(Counter {}, draw, on)` from `make_app()`.',
-        'Create a headless window with `ui.Window.headless(.Dark)`.',
-        'Call `ui.dispatch(mut w, mut app, Msg.Increment)` twice and assert `app.state.value == 2`.',
+        'Return `Counter {}` from `make_app()`.',
+        'Create a headless scene with `ui.Scene.open<Msg>(256, 320.0, 200.0)`.',
+        'Call `ui.dispatch(mut w, mut app, Msg.Increment)` twice and assert `app.value == 2`.',
       ],
     },
   },

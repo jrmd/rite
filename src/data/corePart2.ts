@@ -1123,7 +1123,7 @@ test "catches PortErr only" {
         kind: 'prose',
         heading: 'Wire bytes without hidden copies',
         body: [
-          'Arrays, `str`, `Vec<u8>`, and `std.bytes.Bytes` all auto-borrow directly to `[u8]` parameters with no `.view_of()` needed. Build binary payloads with `std.bytes.Writer` (ending in `w.into_vec()` for zero-copy transfer) and parse them with `std.bytes.Reader` (a `Copy` cursor borrowing `[u8]`).',
+          'Arrays, `str`, `Vec<u8>`, and `std.bytes.Bytes` all auto-borrow directly to `[u8]` parameters with no `.view_of()` needed. Build binary payloads directly with `Vec<u8>` (which supports `push_u{16,32,64}_{le,be}`, `push_bytes`, and `push_hex` with no wrapper type) and parse them with `std.bytes.Reader` (a `Copy` cursor borrowing `[u8]`).',
           'Calling `b.to_str()?` or `std.text.from_utf8_slice(rest)?` validates UTF-8 and **already returns an owned `str`** — never append `.clone()`. Remember that `s[a..b]` traps (`utf8_boundary`) if you cut mid-codepoint; check `s.is_char_boundary(i)`, snap down with `s.floor_char_boundary(i)`, or iterate with `s.chars()`.',
         ],
       },
@@ -1135,10 +1135,10 @@ test "catches PortErr only" {
 
 /// Builds a framed payload: 4-byte BE length, then UTF-8 body.
 pub fn encode_frame(msg: str) -> Vec<u8> {
-    let w = std.bytes.Writer.with_capacity(msg.len() + 4)
+    let w = Vec.with_capacity<u8>(msg.len() + 4)
     w.push_u32_be(msg.len().to_u32())
     w.push_bytes(msg)
-    w.into_vec()
+    w
 }
 
 /// Reads the body slice without copying, validating UTF-8 once.
@@ -1204,11 +1204,11 @@ test "frame round-trip" {
     ],
     challenge: {
       title: 'Frame and decode a 2-byte tagged message',
-      goal: 'Implement `encode_msg(tag: str) -> Vec<u8>` using `std.bytes.Writer` (`push_u16_be` + `push_bytes`) and `decode_msg(buf: [u8]) -> str fails { std.Malformed }` using `std.bytes.Reader` and `std.text.from_utf8_slice`.',
+      goal: 'Implement `encode_msg(tag: str) -> Vec<u8>` using `Vec<u8>` (`push_u16_be` + `push_bytes`) and `decode_msg(buf: [u8]) -> str fails { std.Malformed }` using `std.bytes.Reader` and `std.text.from_utf8_slice`.',
       starterCode: `namespace wire.tagged
 
 pub fn encode_msg(tag: str) -> Vec<u8> {
-    // TODO: write u16_be length + tag bytes with Writer
+    // TODO: write u16_be length + tag bytes into Vec<u8>
     []
 }
 
@@ -1225,10 +1225,10 @@ test "round-trips tagged message" {
       solutionCode: `namespace wire.tagged
 
 pub fn encode_msg(tag: str) -> Vec<u8> {
-    let w = std.bytes.Writer.with_capacity(tag.len() + 2)
+    let w = Vec.with_capacity<u8>(tag.len() + 2)
     w.push_u16_be(tag.len().to_u16())
     w.push_bytes(tag)
-    w.into_vec()
+    w
 }
 
 pub fn decode_msg(buf: [u8]) -> str fails { std.Malformed } {
@@ -1244,7 +1244,7 @@ test "round-trips tagged message" {
 }`,
       cliCommand: 'blood test -k "round-trips tagged"',
       verifyHints: [
-        'Use `w.push_u16_be(tag.len().to_u16())` and `w.into_vec()`.',
+        'Use `Vec.with_capacity<u8>(tag.len() + 2)` and `w.push_u16_be(tag.len().to_u16())`.',
         'Use `r.skip(2)` and `std.text.from_utf8_slice(buf[r.pos()..])?` with no `.clone()`.',
       ],
     },

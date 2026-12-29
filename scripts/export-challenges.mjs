@@ -19,7 +19,7 @@ const OUT_DIR = path.join(REPO_ROOT, 'challenges')
 const OUT_FILE = path.join(OUT_DIR, 'manifest.json')
 const PACKAGE_JSON_FILE = path.join(REPO_ROOT, 'package.json')
 
-const BLOOD_VERSION = '0.0.25'
+const BLOOD_VERSION = '0.0.26'
 const TRACK_ORDER = ['core', 'advanced', 'wasm', 'game', 'native', 'web']
 
 /**
@@ -156,6 +156,10 @@ function normalizeChallenge(lesson, usedIds, usedFiles) {
     verifyHints: Array.isArray(challenge.verifyHints) ? challenge.verifyHints : [],
     packageName,
     moduleFile,
+  }
+
+  if (typeof challenge.packageBlood === 'string' && challenge.packageBlood.trim()) {
+    entry.packageBlood = challenge.packageBlood
   }
 
   if (namespace) {

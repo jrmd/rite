@@ -1,6 +1,6 @@
 namespace academy
 
-// Pure Blood 0.0.25 types & JSON helpers for Blood Academy CLI + local host.
+// Pure Blood 0.0.26 types & JSON helpers for Blood Academy CLI + local host.
 
 @derive(std.Json)
 pub struct StepResult {
@@ -63,6 +63,7 @@ pub struct ChallengeEntry {
     verifyHints: Vec<str>
     packageName: str
     moduleFile: str
+    packageBlood: str = ""
 }
 
 @derive(std.Json)
