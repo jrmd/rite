@@ -639,7 +639,7 @@ test "stateless Limit layers swap cleanly" {
 }`,
         caption: 'No trailing `;` on service op signatures, and `-> ReturnType` always comes before `needs`/`fails`.',
         highlights: [
-          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.26.' },
+          { line: 4, note: 'Service ops omit trailing `;` in Blood 0.0.30.' },
           { line: 11, note: 'Single-service layers use `Service.Impl` naming so `provide { Limit.Small }` reads cleanly bare.' },
           { line: 23, note: 'Stateful layers may declare `needs`, `fails`, and `view`/`move` constructor params (never `mut`).' },
           { line: 26, note: 'A layer `defer` is one direct non-generic call with no nested call arguments; it runs LIFO on `provide` exit.' },
@@ -991,7 +991,7 @@ test "capped file limit" {
     xp: 90,
     concepts: [
       'Dep { caps: [...] }',
-      'Grant { via: [...], caps: [...] }',
+      'Grant { via: [...], source: .Blood, caps: [...] }',
       '10 capability flags',
       'allow_ffi trust boundary',
     ],
@@ -1001,7 +1001,7 @@ test "capped file limit" {
         heading: 'Zero ambient authority for external dependencies',
         body: [
           'Services structure your own modules; `caps` and `grants` in `package.blood` (or `workspace.blood`) enforce security ceilings across dependencies. External packages start with zero capabilities by default, and any attempt to wire an ungranted service fails checking with `service_wiring`.',
-          'Grant direct dependencies access via `Dep { caps: [...] }` and transitive dependencies via root `Grant { via: [...], caps: [...] }` entries. Fetched packages can never grant themselves capabilities.',
+          'Grant direct dependencies access via `Dep { caps: [...] }` and transitive dependencies via root `Grant { via: [...], source: .Blood, caps: [...] }` entries (since Blood 0.0.27, every `Grant` must declare `source: .Blood` or `source: .Git { ... }`). Fetched packages can never grant themselves capabilities.',
         ],
       },
       {
@@ -1031,10 +1031,10 @@ test "capped file limit" {
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Random, .Scheduler] }
     ]
     grants: [
-        // Transitive deps never inherit caps automatically.
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        // Transitive deps never inherit caps automatically; source: is required.
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
 }`,
         caption: 'Run `blood pkg add http` to print the exact `Dep` and `Grant` lines ready to paste, then lock with `blood pkg lock`.',
@@ -1058,7 +1058,7 @@ test "capped file limit" {
         prompt: 'What happens when transitive dependency `http -> tls -> tls.io` needs `std.sys.Fs`, and only direct dependency `http` has `caps: [.Fs, .Net]`?',
         options: [
           '`tls.io` inherits `.Fs` automatically from `http`.',
-          'Checking fails with `service_wiring` until the root manifest adds a `Grant { via: ["http", "tls.io"], caps: [.Fs] }`.',
+          'Checking fails with `service_wiring` until the root manifest adds a `Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs] }`.',
           '`tls.io` silently falls back to `std.sys.MemFs`.',
           'It compiles and prompts the user at runtime.',
         ],
@@ -1082,15 +1082,15 @@ test "capped file limit" {
     ],
     challenge: {
       title: 'Lock down a manifest with caps and transitive grants',
-      goal: 'Complete `package.blood` so `csv` has `caps: []`, `http` has `[.Clock, .Net, .Scheduler]`, and transitive `http -> schedule` gets a `Grant` for `[.Clock]` only.',
+      goal: 'Complete `package.blood` so `csv` has `caps: []`, `http` has `[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]`, and transitive deps `schedule`, `tls`, and `tls.io` each get an explicit `Grant` with `source: .Blood`.',
       starterCode: `Package {
     name: "worker"
     entry: "worker.main"
     deps: [
-        // TODO: add csv with zero caps, and http with [.Clock, .Net, .Scheduler]
+        // TODO: add csv with zero caps, and http with [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
     ]
     grants: [
-        // TODO: grant [.Clock] to via: ["http", "schedule"]
+        // TODO: add Grant entries with source: .Blood for schedule, tls, and tls.io via "http"
     ]
 }`,
       solutionCode: `Package {
@@ -1098,16 +1098,18 @@ test "capped file limit" {
     entry: "worker.main"
     deps: [
         Dep { name: "csv", source: .Blood, caps: [] }
-        Dep { name: "http", source: .Blood, caps: [.Clock, .Net, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
 }`,
-      cliCommand: 'blood check',
+      cliCommand: 'blood pkg lock && blood check',
       verifyHints: [
         'Use `caps: []` on `csv` so it remains provably pure.',
-        'Place `Grant { via: ["http", "schedule"], caps: [.Clock] }` inside `grants: [...]`.',
+        'Include `source: .Blood` on each `Grant` for `["http", "schedule"]`, `["http", "tls"]`, and `["http", "tls.io"]`.',
       ],
     },
   },
@@ -1210,7 +1212,7 @@ test "frame round-trip borrows directly from the buffer" {
       },
       {
         kind: 'table',
-        title: 'Wire encoding helpers in Blood 0.0.26',
+        title: 'Wire encoding helpers in Blood 0.0.30',
         headers: ['Tool', 'Behavior', 'Allocation Cost'],
         rows: [
           ['`std.bytes.Reader`', '`u8()`, `u{16,32,64}_{le,be}()`, `take(n)`, `skip(n)`, `pos()`, `remaining()`', 'Zero-alloc, `Copy`, borrows `[u8]`'],
@@ -1495,7 +1497,7 @@ pub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails 
 
     let mapping = std.sys.Fs.mmap_ro_fd(fd)?
     defer {
-        try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () }
+        let _ = try std.ReadMap.close(move mapping)
     }
 
     let r = std.bytes.Reader.new(mapping.view_of())
@@ -1506,7 +1508,7 @@ pub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails 
       cliCommand: 'blood check src/fd_lab.blood',
       verifyHints: [
         'Consume both `fd` and `mapping` with `move` inside their `defer` statements.',
-        'Register `defer { try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () } }` after `defer std.sys.Fs.close_quiet(move fd)` so unmapping runs first (LIFO).',
+        'Register `defer { let _ = try std.ReadMap.close(move mapping) }` after `defer std.sys.Fs.close_quiet(move fd)` so unmapping runs first (LIFO) without triggering `empty_catch_swallow`.',
       ],
     },
   },
@@ -1728,9 +1730,9 @@ test "blocks tape invariant" (seed: u64, mut t: std.Tape) {
         title: 'Five pkg/verify drivers on verify.spec',
         headers: ['Driver', 'What it verifies', 'Asserts automatically?'],
         rows: [
-          ['`sp.explore()`', 'Safety invariants (`check`) across all reachable states', 'Yes (`.Proved`); `try_explore()` does not'],
+          ['`sp.explore(opts)`', 'Safety invariants (`check`) across all reachable states', 'Yes (returns `Space`); `try_explore(opts)` returns `Explored`'],
           ['`sp.liveness(...)`', 'Good states remain reachable (no deadlocks or livelocks)', 'Yes; `try_liveness` does not'],
-          ['`sp.conform(sut)`', 'Real `Sut<S, A>` implementation matches the pure model', 'Yes; `try_conform` does not'],
+          ['`sp.conform(g, mut sut, opts)`', 'Real `Sut<S, A>` implementation matches the pure model', 'Yes; `try_conform` does not'],
           ['`sp.linearizable(...)`', 'Concurrent histories match sequential model semantics', 'Yes; `try_linearizable` does not'],
           ['`verify.compare(...)`', 'Shrinks differential disagreements between two implementations', 'Yes'],
         ],
@@ -1742,7 +1744,7 @@ test "blocks tape invariant" (seed: u64, mut t: std.Tape) {
         verify: false,
         code: `namespace adv.queue_spec
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct QState {
     len: u64
     cap: u64
@@ -1757,16 +1759,23 @@ pub enum QAction {
 pub struct QModel {}
 
 impl verify.Model<QState, QAction> for QModel {
-    fn init(m: QModel) -> QState { QState { len: 0, cap: 3 } }
-    fn actions(m: QModel, s: QState) -> Vec<QAction> { [QAction.Push, QAction.Pop] }
-    fn step(m: QModel, s: QState, a: QAction) -> Option<QState> {
+    fn init(_m: QModel, mut out: Vec<QState>) {
+        out.push(QState { len: 0, cap: 3 })
+    }
+    fn actions(_m: QModel, _s: QState, mut out: Vec<QAction>) {
+        out.push(.Push)
+        out.push(.Pop)
+    }
+    fn step(_m: QModel, s: QState, a: QAction) -> Option<QState> {
         match a {
             .Push => if s.len < s.cap { .Some(QState { len: s.len + 1, cap: s.cap }) } else { .None }
             .Pop => if s.len > 0 { .Some(QState { len: s.len - 1, cap: s.cap }) } else { .None }
         }
     }
-    fn check(m: QModel, s: QState) -> bool {
-        s.len <= s.cap
+    fn check(_m: QModel, s: QState, mut broken: Vec<verify.FailureId>) {
+        if s.len > s.cap {
+            broken.push(verify.FailureId.invariant("cap_bound", .Custom("len > cap")))
+        }
     }
 }
 
@@ -1774,43 +1783,51 @@ impl verify.Model<QState, QAction> for QModel {
 pub struct QModelBroken {}
 
 impl verify.Model<QState, QAction> for QModelBroken {
-    fn init(m: QModelBroken) -> QState { QState { len: 0, cap: 3 } }
-    fn actions(m: QModelBroken, s: QState) -> Vec<QAction> { [QAction.Push, QAction.Pop] }
-    fn step(m: QModelBroken, s: QState, a: QAction) -> Option<QState> {
+    fn init(_m: QModelBroken, mut out: Vec<QState>) {
+        out.push(QState { len: 0, cap: 3 })
+    }
+    fn actions(_m: QModelBroken, _s: QState, mut out: Vec<QAction>) {
+        out.push(.Push)
+        out.push(.Pop)
+    }
+    fn step(_m: QModelBroken, s: QState, a: QAction) -> Option<QState> {
         match a {
             .Push => .Some(QState { len: s.len + 1, cap: s.cap })
             .Pop => if s.len > 0 { .Some(QState { len: s.len - 1, cap: s.cap }) } else { .None }
         }
     }
-    fn check(m: QModelBroken, s: QState) -> bool {
-        s.len <= s.cap
+    fn check(_m: QModelBroken, s: QState, mut broken: Vec<verify.FailureId>) {
+        if s.len > s.cap {
+            broken.push(verify.FailureId.invariant("cap_bound", .Custom("len > cap")))
+        }
     }
 }
 
 test "bounded queue invariants hold and catch overflow mutants" {
     let sp = verify.spec<QModel, QState, QAction>(QModel {})
-    let proof = sp.explore()
-    proof.assert_ok()
+    let _space = sp.explore(verify.ExploreOptions {})
 
-    verify.breaks(QModelBroken {}, proof, op: .Some("push"), kind: .Some(.Safety)).assert_caught()
+    let bad = verify.spec<QModelBroken, QState, QAction>(QModelBroken {})
+    let found = bad.try_explore(verify.ExploreOptions { max_states: .Some(16) })
+    verify.breaks("push_overflow", found.verdict, verify.BreakOptions { op: .Some("cap_bound") }).assert_caught()
 }`,
-        caption: 'Returning `.None` from `step` marks an action disabled in that state rather than a violation.',
+        caption: 'Returning `.None` from `step` marks an action disabled in that state; `check` pushes a `verify.FailureId` when an invariant fails.',
         highlights: [
-          { line: 22, note: 'Disabled transitions return `.None`; reachable states are checked by `check`.' },
-          { line: 32, note: 'Define a concrete mutant (`QModelBroken`) that drops a precondition to test your spec strength.' },
-          { line: 50, note: '`sp.explore()` checks all reachable states; call `.assert_ok()` or use `try_explore()` for manual inspection.' },
-          { line: 53, note: '`verify.breaks(...).assert_caught()` proves the spec catches the overflow bug.' },
+          { line: 27, note: 'Disabled transitions return `.None`; reachable states are checked by `check`.' },
+          { line: 38, note: 'Define a concrete mutant (`QModelBroken`) that drops a precondition to test your spec strength.' },
+          { line: 63, note: '`sp.explore(verify.ExploreOptions {})` asserts all reachable states pass; `try_explore` returns `Explored { space, verdict }`.' },
+          { line: 67, note: '`verify.breaks(...).assert_caught()` proves the spec catches the overflow bug.' },
         ],
       },
       {
         kind: 'compare',
         title: 'Never ignore try_* or .Unknown verdicts',
         avoidLabel: 'Avoid: discarding try_explore() result',
-        avoid: `// try_explore asserts NOTHING if you ignore its Proof<A>!
-let _ = sp.try_explore()`,
+        avoid: `// try_explore asserts NOTHING if you ignore its verdict!
+let _ = sp.try_explore(verify.ExploreOptions {})`,
         preferLabel: 'Prefer: asserting drivers or explicit verdict checks',
         prefer: `// Fails if .Violated or .Unknown
-sp.explore().assert_ok()`,
+let _space = sp.explore(verify.ExploreOptions {})`,
         note: 'The `try_*`, `simulate`, and `verify.campaign` drivers never assert automatically. Always check the returned `Proof<A>`.',
       },
     ],
@@ -1844,10 +1861,17 @@ sp.explore().assert_ok()`,
     ],
     challenge: {
       title: 'Model-check a 2-slot ring buffer and its mutant',
-      goal: 'Implement `verify.Model<RState, RAction>` for `RModel` (`count <= 2` invariant) with `.Write` and `.Read` actions, plus a broken mutant `RModelOver` that allows `.Write` when `count == 2`, and verify both with `sp.explore()` and `verify.breaks`.',
+      goal: 'Implement `verify.Model<RState, RAction>` for `RModel` (`count <= 2` invariant) with `.Write` and `.Read` actions, plus a broken mutant `RModelOver` that allows `.Write` when `count == 2`, and verify both with `sp.explore(verify.ExploreOptions {})` and `verify.breaks`.',
+      packageBlood: `Package {
+    name: "adv_verify_models"
+    deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+}
+`,
       starterCode: `namespace adv.model_lab
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct RState {
     count: u64
 }
@@ -1861,10 +1885,10 @@ pub enum RAction {
 pub struct RModel {}
 pub struct RModelOver {}
 
-// TODO: implement verify.Model<RState, RAction> for RModel and RModelOver, then run sp.explore() + verify.breaks`,
+// TODO: implement verify.Model<RState, RAction> for RModel and RModelOver, then run sp.explore + verify.breaks`,
       solutionCode: `namespace adv.model_lab
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct RState {
     count: u64
 }
@@ -1878,41 +1902,62 @@ pub enum RAction {
 pub struct RModel {}
 
 impl verify.Model<RState, RAction> for RModel {
-    fn init(m: RModel) -> RState { RState { count: 0 } }
-    fn actions(m: RModel, s: RState) -> Vec<RAction> { [RAction.Write, RAction.Read] }
-    fn step(m: RModel, s: RState, a: RAction) -> Option<RState> {
+    fn init(_m: RModel, mut out: Vec<RState>) {
+        out.push(RState { count: 0 })
+    }
+    fn actions(_m: RModel, _s: RState, mut out: Vec<RAction>) {
+        out.push(.Write)
+        out.push(.Read)
+    }
+    fn step(_m: RModel, s: RState, a: RAction) -> Option<RState> {
         match a {
             .Write => if s.count < 2 { .Some(RState { count: s.count + 1 }) } else { .None }
             .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }
         }
     }
-    fn check(m: RModel, s: RState) -> bool { s.count <= 2 }
+    fn check(_m: RModel, s: RState, mut broken: Vec<verify.FailureId>) {
+        if s.count > 2 {
+            broken.push(verify.FailureId.invariant("count_bound", .Custom("exceeds 2")))
+        }
+    }
 }
 
 pub struct RModelOver {}
 
 impl verify.Model<RState, RAction> for RModelOver {
-    fn init(m: RModelOver) -> RState { RState { count: 0 } }
-    fn actions(m: RModelOver, s: RState) -> Vec<RAction> { [RAction.Write, RAction.Read] }
-    fn step(m: RModelOver, s: RState, a: RAction) -> Option<RState> {
+    fn init(_m: RModelOver, mut out: Vec<RState>) {
+        out.push(RState { count: 0 })
+    }
+    fn actions(_m: RModelOver, _s: RState, mut out: Vec<RAction>) {
+        out.push(.Write)
+        out.push(.Read)
+    }
+    fn step(_m: RModelOver, s: RState, a: RAction) -> Option<RState> {
         match a {
             .Write => .Some(RState { count: s.count + 1 })
             .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }
         }
     }
-    fn check(m: RModelOver, s: RState) -> bool { s.count <= 2 }
+    fn check(_m: RModelOver, s: RState, mut broken: Vec<verify.FailureId>) {
+        if s.count > 2 {
+            broken.push(verify.FailureId.invariant("count_bound", .Custom("exceeds 2")))
+        }
+    }
 }
 
 test "ring model proved and mutant caught" {
     let sp = verify.spec<RModel, RState, RAction>(RModel {})
-    let proof = sp.explore()
-    proof.assert_ok()
-    verify.breaks(RModelOver {}, proof, op: .Some("write"), kind: .Some(.Safety)).assert_caught()
+    let _space = sp.explore(verify.ExploreOptions {})
+
+    let bad = verify.spec<RModelOver, RState, RAction>(RModelOver {})
+    let found = bad.try_explore(verify.ExploreOptions { max_states: .Some(16) })
+    verify.breaks("overflow_write", found.verdict, verify.BreakOptions { op: .Some("count_bound") }).assert_caught()
 }`,
-      cliCommand: 'blood test src/model_lab.blood',
+      cliCommand: 'blood test',
       verifyHints: [
         'Return `.None` in `RModel.step` when `Write` sees `s.count >= 2` or `Read` sees `s.count == 0`.',
-        'Make `RModelOver.step` allow `Write` unconditionally so `check` fails at `count == 3`.',
+        'Push `verify.FailureId.invariant("count_bound", .Custom("exceeds 2"))` into `broken` when `s.count > 2`.',
+        'Run `bad.try_explore(verify.ExploreOptions { max_states: .Some(16) })` and assert with `verify.breaks(...).assert_caught()`.',
       ],
     },
   },
@@ -2663,7 +2708,7 @@ test "capstone core runs pure, shell swaps MemFs" {
     let list = TaskList {}
     provide { std.sys.MemFs } {
         provide { TaskStore.File("count.txt") } {
-            let id = commit_new_task(mut list, "ship blood 0.0.26")?
+            let id = commit_new_task(mut list, "ship blood 0.0.30")?
             assert id == 1
             assert toggle_task(mut list, id)
             assert list.items[0].status is .Done

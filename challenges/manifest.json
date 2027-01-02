@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-29T12:21:07.080Z",
+  "generatedAt": "2027-01-02T12:33:16.603Z",
   "version": "0.1.0",
-  "bloodVersion": "0.0.26",
+  "bloodVersion": "0.0.30",
   "totalLessons": 90,
   "challenges": [
     {
@@ -609,13 +609,13 @@
       "xp": 90,
       "quizCount": 2,
       "challengeTitle": "Lock down a manifest with caps and transitive grants",
-      "goal": "Complete `package.blood` so `csv` has `caps: []`, `http` has `[.Clock, .Net, .Scheduler]`, and transitive `http -> schedule` gets a `Grant` for `[.Clock]` only.",
-      "starterCode": "Package {\n    name: \"worker\"\n    entry: \"worker.main\"\n    deps: [\n        // TODO: add csv with zero caps, and http with [.Clock, .Net, .Scheduler]\n    ]\n    grants: [\n        // TODO: grant [.Clock] to via: [\"http\", \"schedule\"]\n    ]\n}",
-      "solutionCode": "Package {\n    name: \"worker\"\n    entry: \"worker.main\"\n    deps: [\n        Dep { name: \"csv\", source: .Blood, caps: [] }\n        Dep { name: \"http\", source: .Blood, caps: [.Clock, .Net, .Scheduler] }\n    ]\n    grants: [\n        Grant { via: [\"http\", \"schedule\"], caps: [.Clock] }\n    ]\n}",
-      "cliCommand": "blood check",
+      "goal": "Complete `package.blood` so `csv` has `caps: []`, `http` has `[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]`, and transitive deps `schedule`, `tls`, and `tls.io` each get an explicit `Grant` with `source: .Blood`.",
+      "starterCode": "Package {\n    name: \"worker\"\n    entry: \"worker.main\"\n    deps: [\n        // TODO: add csv with zero caps, and http with [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]\n    ]\n    grants: [\n        // TODO: add Grant entries with source: .Blood for schedule, tls, and tls.io via \"http\"\n    ]\n}",
+      "solutionCode": "Package {\n    name: \"worker\"\n    entry: \"worker.main\"\n    deps: [\n        Dep { name: \"csv\", source: .Blood, caps: [] }\n        Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }\n    ]\n    grants: [\n        Grant { via: [\"http\", \"schedule\"], source: .Blood, caps: [.Clock] }\n        Grant { via: [\"http\", \"tls\"], source: .Blood, caps: [.Fs] }\n        Grant { via: [\"http\", \"tls.io\"], source: .Blood, caps: [.Fs, .Net] }\n    ]\n}",
+      "cliCommand": "blood pkg lock && blood check",
       "verifyHints": [
         "Use `caps: []` on `csv` so it remains provably pure.",
-        "Place `Grant { via: [\"http\", \"schedule\"], caps: [.Clock] }` inside `grants: [...]`."
+        "Include `source: .Blood` on each `Grant` for `[\"http\", \"schedule\"]`, `[\"http\", \"tls\"]`, and `[\"http\", \"tls.io\"]`."
       ],
       "packageName": "adv_caps_sandboxing",
       "moduleFile": "adv_caps_sandboxing.blood"
@@ -654,11 +654,11 @@
       "challengeTitle": "Read a big-endian header from a read-only mmap",
       "goal": "Write `read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError }` that opens `path` read-only, maps it with `mmap_ro_fd`, registers LIFO `defer` cleanup for both linear handles, and reads `(u16_be, u32_be)` via `std.bytes.Reader` (defaulting to `(0, 0)` if short).",
       "starterCode": "namespace adv.fd_lab\n\npub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError } {\n    // TODO: open Read, defer close_quiet, mmap_ro_fd, defer ReadMap.close, parse with Reader\n    let _ = path\n    (0, 0)\n}",
-      "solutionCode": "namespace adv.fd_lab\n\npub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError } {\n    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?\n    defer std.sys.Fs.close_quiet(move fd)\n\n    let mapping = std.sys.Fs.mmap_ro_fd(fd)?\n    defer {\n        try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () }\n    }\n\n    let r = std.bytes.Reader.new(mapping.view_of())\n    let ver = r.u16_be() ?? 0\n    let len = r.u32_be() ?? 0\n    (ver, len)\n}",
+      "solutionCode": "namespace adv.fd_lab\n\npub fn read_version_and_len(path: str) -> (u16, u32) needs { std.sys.Fs } fails { std.sys.IoError } {\n    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?\n    defer std.sys.Fs.close_quiet(move fd)\n\n    let mapping = std.sys.Fs.mmap_ro_fd(fd)?\n    defer {\n        let _ = try std.ReadMap.close(move mapping)\n    }\n\n    let r = std.bytes.Reader.new(mapping.view_of())\n    let ver = r.u16_be() ?? 0\n    let len = r.u32_be() ?? 0\n    (ver, len)\n}",
       "cliCommand": "blood check src/fd_lab.blood",
       "verifyHints": [
         "Consume both `fd` and `mapping` with `move` inside their `defer` statements.",
-        "Register `defer { try { std.ReadMap.close(move mapping)? } catch { std.os.Errno { .. } => () } }` after `defer std.sys.Fs.close_quiet(move fd)` so unmapping runs first (LIFO)."
+        "Register `defer { let _ = try std.ReadMap.close(move mapping) }` after `defer std.sys.Fs.close_quiet(move fd)` so unmapping runs first (LIFO) without triggering `empty_catch_swallow`."
       ],
       "packageName": "adv_linear_fds_mmap",
       "moduleFile": "adv_linear_fds_mmap.blood",
@@ -696,16 +696,18 @@
       "xp": 120,
       "quizCount": 2,
       "challengeTitle": "Model-check a 2-slot ring buffer and its mutant",
-      "goal": "Implement `verify.Model<RState, RAction>` for `RModel` (`count <= 2` invariant) with `.Write` and `.Read` actions, plus a broken mutant `RModelOver` that allows `.Write` when `count == 2`, and verify both with `sp.explore()` and `verify.breaks`.",
-      "starterCode": "namespace adv.model_lab\n\n@derive(Copy, Eq)\npub struct RState {\n    count: u64\n}\n\n@derive(Copy, Eq)\npub enum RAction {\n    Write\n    Read\n}\n\npub struct RModel {}\npub struct RModelOver {}\n\n// TODO: implement verify.Model<RState, RAction> for RModel and RModelOver, then run sp.explore() + verify.breaks",
-      "solutionCode": "namespace adv.model_lab\n\n@derive(Copy, Eq)\npub struct RState {\n    count: u64\n}\n\n@derive(Copy, Eq)\npub enum RAction {\n    Write\n    Read\n}\n\npub struct RModel {}\n\nimpl verify.Model<RState, RAction> for RModel {\n    fn init(m: RModel) -> RState { RState { count: 0 } }\n    fn actions(m: RModel, s: RState) -> Vec<RAction> { [RAction.Write, RAction.Read] }\n    fn step(m: RModel, s: RState, a: RAction) -> Option<RState> {\n        match a {\n            .Write => if s.count < 2 { .Some(RState { count: s.count + 1 }) } else { .None }\n            .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }\n        }\n    }\n    fn check(m: RModel, s: RState) -> bool { s.count <= 2 }\n}\n\npub struct RModelOver {}\n\nimpl verify.Model<RState, RAction> for RModelOver {\n    fn init(m: RModelOver) -> RState { RState { count: 0 } }\n    fn actions(m: RModelOver, s: RState) -> Vec<RAction> { [RAction.Write, RAction.Read] }\n    fn step(m: RModelOver, s: RState, a: RAction) -> Option<RState> {\n        match a {\n            .Write => .Some(RState { count: s.count + 1 })\n            .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }\n        }\n    }\n    fn check(m: RModelOver, s: RState) -> bool { s.count <= 2 }\n}\n\ntest \"ring model proved and mutant caught\" {\n    let sp = verify.spec<RModel, RState, RAction>(RModel {})\n    let proof = sp.explore()\n    proof.assert_ok()\n    verify.breaks(RModelOver {}, proof, op: .Some(\"write\"), kind: .Some(.Safety)).assert_caught()\n}",
-      "cliCommand": "blood test src/model_lab.blood",
+      "goal": "Implement `verify.Model<RState, RAction>` for `RModel` (`count <= 2` invariant) with `.Write` and `.Read` actions, plus a broken mutant `RModelOver` that allows `.Write` when `count == 2`, and verify both with `sp.explore(verify.ExploreOptions {})` and `verify.breaks`.",
+      "starterCode": "namespace adv.model_lab\n\n@derive(Copy, Eq, Hash)\npub struct RState {\n    count: u64\n}\n\n@derive(Copy, Eq)\npub enum RAction {\n    Write\n    Read\n}\n\npub struct RModel {}\npub struct RModelOver {}\n\n// TODO: implement verify.Model<RState, RAction> for RModel and RModelOver, then run sp.explore + verify.breaks",
+      "solutionCode": "namespace adv.model_lab\n\n@derive(Copy, Eq, Hash)\npub struct RState {\n    count: u64\n}\n\n@derive(Copy, Eq)\npub enum RAction {\n    Write\n    Read\n}\n\npub struct RModel {}\n\nimpl verify.Model<RState, RAction> for RModel {\n    fn init(_m: RModel, mut out: Vec<RState>) {\n        out.push(RState { count: 0 })\n    }\n    fn actions(_m: RModel, _s: RState, mut out: Vec<RAction>) {\n        out.push(.Write)\n        out.push(.Read)\n    }\n    fn step(_m: RModel, s: RState, a: RAction) -> Option<RState> {\n        match a {\n            .Write => if s.count < 2 { .Some(RState { count: s.count + 1 }) } else { .None }\n            .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }\n        }\n    }\n    fn check(_m: RModel, s: RState, mut broken: Vec<verify.FailureId>) {\n        if s.count > 2 {\n            broken.push(verify.FailureId.invariant(\"count_bound\", .Custom(\"exceeds 2\")))\n        }\n    }\n}\n\npub struct RModelOver {}\n\nimpl verify.Model<RState, RAction> for RModelOver {\n    fn init(_m: RModelOver, mut out: Vec<RState>) {\n        out.push(RState { count: 0 })\n    }\n    fn actions(_m: RModelOver, _s: RState, mut out: Vec<RAction>) {\n        out.push(.Write)\n        out.push(.Read)\n    }\n    fn step(_m: RModelOver, s: RState, a: RAction) -> Option<RState> {\n        match a {\n            .Write => .Some(RState { count: s.count + 1 })\n            .Read => if s.count > 0 { .Some(RState { count: s.count - 1 }) } else { .None }\n        }\n    }\n    fn check(_m: RModelOver, s: RState, mut broken: Vec<verify.FailureId>) {\n        if s.count > 2 {\n            broken.push(verify.FailureId.invariant(\"count_bound\", .Custom(\"exceeds 2\")))\n        }\n    }\n}\n\ntest \"ring model proved and mutant caught\" {\n    let sp = verify.spec<RModel, RState, RAction>(RModel {})\n    let _space = sp.explore(verify.ExploreOptions {})\n\n    let bad = verify.spec<RModelOver, RState, RAction>(RModelOver {})\n    let found = bad.try_explore(verify.ExploreOptions { max_states: .Some(16) })\n    verify.breaks(\"overflow_write\", found.verdict, verify.BreakOptions { op: .Some(\"count_bound\") }).assert_caught()\n}",
+      "cliCommand": "blood test",
       "verifyHints": [
         "Return `.None` in `RModel.step` when `Write` sees `s.count >= 2` or `Read` sees `s.count == 0`.",
-        "Make `RModelOver.step` allow `Write` unconditionally so `check` fails at `count == 3`."
+        "Push `verify.FailureId.invariant(\"count_bound\", .Custom(\"exceeds 2\"))` into `broken` when `s.count > 2`.",
+        "Run `bad.try_explore(verify.ExploreOptions { max_states: .Some(16) })` and assert with `verify.breaks(...).assert_caught()`."
       ],
       "packageName": "adv_verify_models",
       "moduleFile": "adv_verify_models.blood",
+      "packageBlood": "Package {\n    name: \"adv_verify_models\"\n    deps: [\n        Dep { name: \"verify\", source: .Blood }\n    ]\n}\n",
       "namespace": "adv.model_lab"
     },
     {
@@ -906,6 +908,7 @@
       ],
       "packageName": "wasm_host_imports",
       "moduleFile": "wasm_host_imports.blood",
+      "packageBlood": "Package {\n    name: \"wasm_host_imports\"\n    ffi: Ffi {\n        symbols: [\"js_log_msg\", \"js_draw_circle\", \"tick_and_draw\"]\n        common: Link { ld_flags: [\"--allow-undefined\"] }\n    }\n}\n",
       "namespace": "canvas_bridge"
     },
     {
@@ -928,6 +931,7 @@
       ],
       "packageName": "wasm_unsafe_ptrs",
       "moduleFile": "wasm_unsafe_ptrs.blood",
+      "packageBlood": "Package {\n    name: \"wasm_unsafe_ptrs\"\n    ffi: Ffi {\n        symbols: [\"js_upload\", \"clear_if_empty\"]\n        common: Link { ld_flags: [\"--allow-undefined\"] }\n    }\n}\n",
       "namespace": "frame_host"
     },
     {
@@ -985,8 +989,8 @@
       "quizCount": 2,
       "challengeTitle": "Build a reusable pkg/ui counter core",
       "goal": "Implement `State`, `Msg { Inc, Reset }`, `draw`, and `on` using `@derive(Copy)` and `v.col(\"c\", ui.Box { gap: 8.0 })`.",
-      "starterCode": "namespace counter_core\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // Render count label plus +1 and Reset buttons\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    // Handle Msg.Inc and Msg.Reset\n}",
-      "solutionCode": "namespace counter_core\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"c\", ui.Box { gap: 8.0 }) { mut v =>\n        v.label(\"val\", \"Count: ${s.count}\")\n        v.button(\"inc\", \"+1\", Msg.Inc)\n        v.button(\"rst\", \"Reset\", Msg.Reset)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}",
+      "starterCode": "namespace counter_core\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // Render count label plus +1 and Reset buttons\n    let _ = s\n    let _ = v\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    // Handle Msg.Inc and Msg.Reset\n    let _ = s\n    let _ = msg\n    let _ = _cmds\n}",
+      "solutionCode": "namespace counter_core\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"c\", ui.Box { gap: 8.0 }) { mut v =>\n        v.label(\"Count: ${s.count}\")\n        v.button(\"inc\", \"+1\", Msg.Inc)\n        v.button(\"rst\", \"Reset\", Msg.Reset)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}",
       "cliCommand": "blood test counter_core",
       "verifyHints": [
         "Use `ui.Box { gap: 8.0 }` and a `{ mut v => ... }` trailing closure on `v.col`.",
@@ -994,6 +998,7 @@
       ],
       "packageName": "wasm_ui_core",
       "moduleFile": "wasm_ui_core.blood",
+      "packageBlood": "Package {\n    name: \"wasm_ui_core\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "counter_core"
     },
     {
@@ -1005,17 +1010,18 @@
       "summary": "Mount your shared pkg/ui core in the browser with ui.web.Surface<Msg>, pump events via ui.dispatch and w.invalidate(), and branch platform behavior cleanly with std.os.target().",
       "xp": 120,
       "quizCount": 2,
-      "challengeTitle": "Cross-platform counter with web_app() entry",
-      "goal": "Adapt a counter's shortcut hint with `match s.os { .Web => ..., .Mac => ..., .Linux => ... }` and expose `pub fn web_app() -> ui.App<Msg>` for `ui.web.Surface<Msg>`.",
-      "starterCode": "namespace counter_web\n\n@derive(Copy, Eq)\npub enum Os { Web, Mac, Linux }\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    os: Os = .Web\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // Match s.os and render hint + count + buttons\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}\n\n// Add pub fn web_app() -> ui.App<Msg>",
-      "solutionCode": "namespace counter_web\n\n@derive(Copy, Eq)\npub enum Os { Web, Mac, Linux }\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    os: Os = .Web\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"c\", ui.Box { gap: 8.0 }) { mut v =>\n        let note = match s.os {\n            .Web => \"Tap +1 (Web Surface)\"\n            .Mac => \"Cmd+R resets\"\n            .Linux => \"Ctrl+R resets\"\n        }\n        v.label(\"note\", note)\n        v.label(\"val\", \"Count: ${s.count}\")\n        v.button(\"inc\", \"+1\", Msg.Inc)\n        v.button(\"rst\", \"Reset\", Msg.Reset)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}\n\npub fn web_app() -> ui.App<Msg> {\n    ui.App.new(State { os: .Web }, draw, on)\n}",
-      "cliCommand": "blood build counter_web --target wasm32-unknown-unknown --emit cdylib -o counter_web.wasm",
+      "challengeTitle": "Cross-platform counter implementing ui.App<Msg>",
+      "goal": "Adapt a counter's shortcut hint with `match s.os { .Web => ..., .Mac => ..., .Linux => ... }` and implement `impl ui.App<Msg> for State` so `ui.web.Surface<Msg>` can drive it.",
+      "starterCode": "namespace counter_web\n\n@derive(Copy, Eq)\npub enum Os { Web, Mac, Linux }\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    os: Os = .Web\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    // Match s.os and render hint + count + buttons\n    let _ = s\n    let _ = v\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}\n\n// TODO: add impl ui.App<Msg> for State",
+      "solutionCode": "namespace counter_web\n\n@derive(Copy, Eq)\npub enum Os { Web, Mac, Linux }\n\n@derive(Copy, Eq)\npub enum Msg { Inc, Reset }\n\n@derive(Copy)\npub struct State {\n    os: Os = .Web\n    count: u32 = 0\n}\n\npub fn draw(s: State, mut v: ui.View<Msg>) {\n    v.col(\"c\", ui.Box { gap: 8.0 }) { mut v =>\n        let note = match s.os {\n            .Web => \"Tap +1 (Web Surface)\"\n            .Mac => \"Cmd+R resets\"\n            .Linux => \"Ctrl+R resets\"\n        }\n        v.label(note)\n        v.label(\"Count: ${s.count}\")\n        v.button(\"inc\", \"+1\", Msg.Inc)\n        v.button(\"rst\", \"Reset\", Msg.Reset)\n    }\n}\n\npub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {\n    match move msg {\n        Msg.Inc => s.count += 1\n        Msg.Reset => s.count = 0\n    }\n}\n\nimpl ui.App<Msg> for State {\n    fn draw(s: State, mut v: ui.View<Msg>) {\n        draw(s, mut v)\n    }\n    fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {\n        on(mut s, move msg, mut cmds)\n    }\n}",
+      "cliCommand": "blood check && blood test",
       "verifyHints": [
-        "Use leading-dot enum arms `.Web`, `.Mac`, `.Linux` inside `match s.os`.",
-        "Return `ui.App.new(State { os: .Web }, draw, on)` from `web_app()`."
+        "Use leading-dot enum arms `.Web`, `.Mac`, `.Linux` inside `match s.os` and 1-arg `v.label(...)`.",
+        "Write bare `impl ui.App<Msg> for State` (without `pub impl`) delegating `draw` and `on`."
       ],
       "packageName": "wasm_ui_web",
       "moduleFile": "wasm_ui_web.blood",
+      "packageBlood": "Package {\n    name: \"wasm_ui_web\"\n    deps: [\n        Dep {\n            name: \"ui\"\n            source: .Blood\n            allow_ffi: true\n            allow_callbacks: [\"blood_ui_live_relayout_cb\"]\n        }\n    ]\n}\n",
       "namespace": "counter_web"
     },
     {
@@ -1247,14 +1253,15 @@
       "quizCount": 2,
       "challengeTitle": "Property-test a safe 2D direction normalizer",
       "goal": "Implement `normalize_dir(dx, dy)` returning `(0.0, 0.0)` when `dx*dx + dy*dy <= 0.0001`, and verify with `verify.property` that output is never `NaN` and squared length is `<= 1.01`.",
-      "starterCode": "namespace game.norm_prop\n\npub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {\n    // Return (0.0, 0.0) for near-zero vectors; otherwise divide by length\n    (0.0, 0.0)\n}\n\ntest \"normalize_dir is never NaN and has unit-or-zero length\" {\n    verify.property(seed: 99, trials: 200) { mut t =>\n        let ix = t.uint_span(0, 200).to_i64() - 100\n        let iy = t.uint_span(0, 200).to_i64() - 100\n        let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())\n        let len_sq = nx * nx + ny * ny\n        nx == nx && ny == ny && len_sq <= 1.01\n    }\n}",
-      "solutionCode": "namespace game.norm_prop\n\npub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {\n    let mag_sq = dx * dx + dy * dy\n    if mag_sq <= 0.0001 {\n        return (0.0, 0.0)\n    }\n    let inv = 1.0 / mag_sq.sqrt()\n    (dx * inv, dy * inv)\n}\n\ntest \"normalize_dir is never NaN and has unit-or-zero length\" {\n    verify.property(seed: 99, trials: 200) { mut t =>\n        let ix = t.uint_span(0, 200).to_i64() - 100\n        let iy = t.uint_span(0, 200).to_i64() - 100\n        let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())\n        let len_sq = nx * nx + ny * ny\n        nx == nx && ny == ny && len_sq <= 1.01\n    }\n}",
+      "starterCode": "namespace game.norm_prop\n\npub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {\n    // Return (0.0, 0.0) for near-zero vectors; otherwise divide by length\n    (0.0, 0.0)\n}\n\ntest \"normalize_dir is never NaN and has unit-or-zero length\" {\n    verify.property(verify.TrialOptions { seed: 99, trials: 200 }) { mut t =>\n        let ix = t.uint_span(0, 200).to_i64() - 100\n        let iy = t.uint_span(0, 200).to_i64() - 100\n        let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())\n        let len_sq = nx * nx + ny * ny\n        nx == nx && ny == ny && len_sq <= 1.01\n    }\n}",
+      "solutionCode": "namespace game.norm_prop\n\npub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {\n    let mag_sq = dx * dx + dy * dy\n    if mag_sq <= 0.0001 {\n        return (0.0, 0.0)\n    }\n    let inv = 1.0 / mag_sq.sqrt()\n    (dx * inv, dy * inv)\n}\n\ntest \"normalize_dir is never NaN and has unit-or-zero length\" {\n    verify.property(verify.TrialOptions { seed: 99, trials: 200 }) { mut t =>\n        let ix = t.uint_span(0, 200).to_i64() - 100\n        let iy = t.uint_span(0, 200).to_i64() - 100\n        let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())\n        let len_sq = nx * nx + ny * ny\n        nx == nx && ny == ny && len_sq <= 1.01\n    }\n}",
       "cliCommand": "blood test game_norm_prop.blood",
       "verifyHints": [
         "Check `mag_sq <= 0.0001` before calling `mag_sq.sqrt()` so `(0.0, 0.0)` never divides by zero."
       ],
       "packageName": "game_property_physics",
       "moduleFile": "game_property_physics.blood",
+      "packageBlood": "Package {\n    name: \"game_property_physics\"\n    test_deps: [\n        Dep { name: \"verify\", source: .Blood }\n    ]\n}\n",
       "namespace": "game.norm_prop"
     },
     {
@@ -1267,9 +1274,9 @@
       "xp": 130,
       "quizCount": 2,
       "challengeTitle": "Prove dash stamina never underflows or exceeds 100",
-      "goal": "Implement `.Dash` (costs 30 stamina, returns `.None` if `< 30`) and `.Tick` (+10 stamina capped at 100) in `impl verify.Model<PState, PAction> for PModel`, then verify with `sp.explore()`.",
-      "starterCode": "namespace game.stamina_model\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub struct PState {\n    stamina: u32 = 100\n}\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub enum PAction {\n    Dash\n    Tick\n}\n\npub struct PModel {}\n\nimpl verify.Model<PState, PAction> for PModel {\n    fn init(m: PModel) -> PState { PState {} }\n    fn actions(m: PModel, s: PState) -> Vec<PAction> { [.Dash, .Tick] }\n\n    fn step(m: PModel, s: PState, a: PAction) -> Option<PState> {\n        // Implement .Dash (cost 30, return .None if < 30) and .Tick (+10 capped at 100)\n        .Some(s)\n    }\n\n    fn check(m: PModel, s: PState) -> bool {\n        s.stamina <= 100\n    }\n}\n\ntest \"stamina stays bounded in 0..=100\" {\n    let sp = verify.spec<PModel, PState, PAction>(PModel {})\n    sp.explore().assert_ok()\n}",
-      "solutionCode": "namespace game.stamina_model\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub struct PState {\n    stamina: u32 = 100\n}\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub enum PAction {\n    Dash\n    Tick\n}\n\npub struct PModel {}\n\nimpl verify.Model<PState, PAction> for PModel {\n    fn init(m: PModel) -> PState { PState {} }\n    fn actions(m: PModel, s: PState) -> Vec<PAction> { [.Dash, .Tick] }\n\n    fn step(m: PModel, s: PState, a: PAction) -> Option<PState> {\n        match a {\n            .Dash => {\n                if s.stamina < 30 { return .None }\n                .Some(PState { stamina: s.stamina - 30 })\n            }\n            .Tick => {\n                let next = if s.stamina + 10 > 100 { 100 } else { s.stamina + 10 }\n                .Some(PState { stamina: next })\n            }\n        }\n    }\n\n    fn check(m: PModel, s: PState) -> bool {\n        s.stamina <= 100\n    }\n}\n\ntest \"stamina stays bounded in 0..=100\" {\n    let sp = verify.spec<PModel, PState, PAction>(PModel {})\n    sp.explore().assert_ok()\n}",
+      "goal": "Implement `.Dash` (costs 30 stamina, returns `.None` if `< 30`) and `.Tick` (+10 stamina capped at 100) in `impl verify.Model<PState, PAction> for PModel`, then verify with `sp.explore(verify.ExploreOptions {})`.",
+      "starterCode": "namespace game.stamina_model\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub struct PState {\n    stamina: u32 = 100\n}\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub enum PAction {\n    Dash\n    Tick\n}\n\npub struct PModel {}\n\nimpl verify.Model<PState, PAction> for PModel {\n    fn init(_m: PModel, mut out: Vec<PState>) { out.push(PState {}) }\n    fn actions(_m: PModel, _s: PState, mut out: Vec<PAction>) {\n        out.push(.Dash)\n        out.push(.Tick)\n    }\n\n    fn step(_m: PModel, s: PState, a: PAction) -> Option<PState> {\n        // Implement .Dash (cost 30, return .None if < 30) and .Tick (+10 capped at 100)\n        let _ = a\n        .Some(s)\n    }\n\n    fn check(_m: PModel, s: PState, mut broken: Vec<verify.FailureId>) {\n        if s.stamina > 100 {\n            broken.push(verify.FailureId.invariant(\"stamina_max\", .Custom(\"exceeds 100\")))\n        }\n    }\n}\n\ntest \"stamina stays bounded in 0..=100\" {\n    let sp = verify.spec<PModel, PState, PAction>(PModel {})\n    let _space = sp.explore(verify.ExploreOptions {})\n}",
+      "solutionCode": "namespace game.stamina_model\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub struct PState {\n    stamina: u32 = 100\n}\n\n@derive(Copy, Eq, Ord, Hash, Show)\npub enum PAction {\n    Dash\n    Tick\n}\n\npub struct PModel {}\n\nimpl verify.Model<PState, PAction> for PModel {\n    fn init(_m: PModel, mut out: Vec<PState>) { out.push(PState {}) }\n    fn actions(_m: PModel, _s: PState, mut out: Vec<PAction>) {\n        out.push(.Dash)\n        out.push(.Tick)\n    }\n\n    fn step(_m: PModel, s: PState, a: PAction) -> Option<PState> {\n        match a {\n            .Dash => {\n                if s.stamina < 30 { return .None }\n                .Some(PState { stamina: s.stamina - 30 })\n            }\n            .Tick => {\n                let next = if s.stamina + 10 > 100 { 100 } else { s.stamina + 10 }\n                .Some(PState { stamina: next })\n            }\n        }\n    }\n\n    fn check(_m: PModel, s: PState, mut broken: Vec<verify.FailureId>) {\n        if s.stamina > 100 {\n            broken.push(verify.FailureId.invariant(\"stamina_max\", .Custom(\"exceeds 100\")))\n        }\n    }\n}\n\ntest \"stamina stays bounded in 0..=100\" {\n    let sp = verify.spec<PModel, PState, PAction>(PModel {})\n    let _space = sp.explore(verify.ExploreOptions {})\n}",
       "cliCommand": "blood test game_stamina_model.blood",
       "verifyHints": [
         "Returning `.None` tells `verify.spec` that `.Dash` is disabled when `stamina < 30`.",
@@ -1277,6 +1284,7 @@
       ],
       "packageName": "game_verify_softlocks",
       "moduleFile": "game_verify_softlocks.blood",
+      "packageBlood": "Package {\n    name: \"game_verify_softlocks\"\n    deps: [\n        Dep { name: \"verify\", source: .Blood }\n    ]\n}\n",
       "namespace": "game.stamina_model"
     },
     {
@@ -1328,7 +1336,7 @@
       "moduleTitle": "Shipping & Playable Capstone",
       "order": 13,
       "title": "Crimson Drift Part 1: SoA Pools, Msg/on & Wave Loop",
-      "summary": "Assemble the complete Blood 0.0.26 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
+      "summary": "Assemble the complete Blood 0.0.30 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.",
       "xp": 140,
       "quizCount": 2,
       "challengeTitle": "Prune defeated enemies in O(1) and return kill count",
@@ -1454,7 +1462,7 @@
       "verifyHints": [
         "Chain `.with_bg(ui.Color.from_rgb(0x181C22, 1.0))`, `.with_radius(10.0)`, and `.with_pad_all(12.0)` on `ui.Style.plain()`.",
         "Intern the style with `v.style(...)` inside `draw` and pass `style:` into `ui.Box`.",
-        "Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>` in 0.0.26) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`."
+        "Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>`) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`."
       ],
       "packageName": "native_layout_styles",
       "moduleFile": "native_layout_styles.blood",
@@ -1578,7 +1586,7 @@
       ],
       "packageName": "native_tui_basics",
       "moduleFile": "native_tui_basics.blood",
-      "packageBlood": "Package {\n    name: \"native_tui_basics\"\n    deps: [\n        Dep {\n            name: \"tui\"\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n        Dep {\n            name: \"ui.tokens\"\n            source: .Blood\n        }\n    ]\n    grants: [\n        Grant {\n            via: [\"tui\", \"terminal\"]\n            caps: [.Env]\n            allow_ffi: true\n        }\n    ]\n}\n",
+      "packageBlood": "Package {\n    name: \"native_tui_basics\"\n    deps: [\n        Dep {\n            name: \"tui\"\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n        Dep {\n            name: \"ui.tokens\"\n            source: .Blood\n        }\n    ]\n    grants: [\n        Grant {\n            via: [\"tui\", \"terminal\"]\n            source: .Blood\n            caps: [.Env]\n            allow_ffi: true\n        }\n    ]\n}\n",
       "namespace": "toolbar_tui"
     },
     {
@@ -1663,13 +1671,13 @@
       "xp": 90,
       "quizCount": 2,
       "challengeTitle": "Declare explicit http capabilities and grants",
-      "goal": "Complete `package.blood` for `notes_api` by granting `http` its direct `.Clock, .Fs, .Net, .Process, .Random, .Scheduler` capabilities and adding transitive `Grant` entries for `[\"http\", \"schedule\"]`, `[\"http\", \"tls\"]`, and `[\"http\", \"tls.io\"]`.",
-      "starterCode": "Package {\n    name: \"notes_api\"\n    entry: \"notes_api.main\"\n    deps: [\n        Dep {\n            name: \"http\"\n            source: .Blood\n            // TODO: add caps\n        }\n    ]\n    // TODO: add transitive grants\n}",
-      "solutionCode": "Package {\n    name: \"notes_api\"\n    entry: \"notes_api.main\"\n    deps: [\n        Dep {\n            name: \"http\"\n            source: .Blood\n            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]\n        }\n    ]\n    grants: [\n        Grant { via: [\"http\", \"schedule\"], caps: [.Clock] }\n        Grant { via: [\"http\", \"tls\"], caps: [.Fs] }\n        Grant { via: [\"http\", \"tls.io\"], caps: [.Fs, .Net] }\n    ]\n}",
+      "goal": "Complete `package.blood` for `notes_api` by granting `http` its direct `.Clock, .Fs, .Net, .Process, .Random, .Scheduler` capabilities and adding transitive `Grant` entries (with `source: .Blood`) for `[\"http\", \"schedule\"]`, `[\"http\", \"tls\"]`, and `[\"http\", \"tls.io\"]`.",
+      "starterCode": "Package {\n    name: \"notes_api\"\n    entry: \"notes_api.main\"\n    deps: [\n        Dep {\n            name: \"http\"\n            source: .Blood\n            // TODO: add caps\n        }\n    ]\n    // TODO: add transitive grants with source: .Blood\n}",
+      "solutionCode": "Package {\n    name: \"notes_api\"\n    entry: \"notes_api.main\"\n    deps: [\n        Dep {\n            name: \"http\"\n            source: .Blood\n            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]\n        }\n    ]\n    grants: [\n        Grant { via: [\"http\", \"schedule\"], source: .Blood, caps: [.Clock] }\n        Grant { via: [\"http\", \"tls\"], source: .Blood, caps: [.Fs] }\n        Grant { via: [\"http\", \"tls.io\"], source: .Blood, caps: [.Fs, .Net] }\n    ]\n}",
       "cliCommand": "blood pkg lock && blood check",
       "verifyHints": [
         "Direct capabilities belong in `caps: [...]` inside `Dep`.",
-        "Each transitive `Grant` begins with `\"http\"` in `via: [\"http\", ...]`.",
+        "Each transitive `Grant` requires `source: .Blood` and begins with `\"http\"` in `via: [\"http\", ...]`.",
         "Keep `tls` limited to `[.Fs]` and `tls.io` to `[.Fs, .Net]`."
       ],
       "packageName": "web_http_caps",
@@ -1732,8 +1740,8 @@
       "quizCount": 2,
       "challengeTitle": "Exhaustive HTTP status mapper",
       "goal": "Write `error_status(err: AppError) -> u16` that maps `AppError.BadJson` to `400`, `AppError.Missing` to `404`, and `AppError.StoreFailed` to `500` without leaking internal details.",
-      "starterCode": "namespace notes_api\n\npub fn error_status(err: AppError) -> u16 {\n    // TODO: exhaustively match AppError -> 400, 404, 500\n    500\n}",
-      "solutionCode": "namespace notes_api\n\npub fn error_status(err: AppError) -> u16 {\n    match err {\n        AppError.BadJson { .. } => 400\n        AppError.Missing { .. } => 404\n        AppError.StoreFailed { .. } => 500\n    }\n}",
+      "starterCode": "namespace notes_api\n\npub enum AppError {\n    BadJson { reason: str }\n    Missing { resource: str }\n    StoreFailed { detail: str }\n}\n\npub fn error_status(err: AppError) -> u16 {\n    // TODO: exhaustively match AppError -> 400, 404, 500\n    let _ = err\n    500\n}",
+      "solutionCode": "namespace notes_api\n\npub enum AppError {\n    BadJson { reason: str }\n    Missing { resource: str }\n    StoreFailed { detail: str }\n}\n\npub fn error_status(err: AppError) -> u16 {\n    match err {\n        AppError.BadJson { .. } => 400\n        AppError.Missing { .. } => 404\n        AppError.StoreFailed { .. } => 500\n    }\n}",
       "cliCommand": "blood check && blood test -k \"error_status\"",
       "verifyHints": [
         "Match all three `AppError` variants so adding a new error variant causes a compile-time exhaustiveness check.",
@@ -1754,8 +1762,8 @@
       "quizCount": 2,
       "challengeTitle": "Atomic note rename transaction",
       "goal": "Implement `rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError }` that opens a transaction, attaches `errdefer SqlDb.rollback()`, runs a parameterized `UPDATE notes SET title = ? WHERE id = ?`, fails `DbError { message: \"note not found\" }` if `0` rows changed, and commits.",
-      "starterCode": "namespace notes_api\n\npub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {\n    // TODO: begin transaction + errdefer rollback\n    // TODO: parameterized UPDATE returning affected row count\n    // TODO: fail DbError if affected == 0, else commit\n}",
-      "solutionCode": "namespace notes_api\n\npub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {\n    SqlDb.begin()?\n    errdefer SqlDb.rollback()\n    let params = [Param.Text(new_title.clone()), Param.Int(id)]\n    let updated = SqlDb.exec(\"UPDATE notes SET title = ? WHERE id = ?\", params.view_of())?\n    if updated == 0 {\n        fail DbError { message: \"note not found\" }\n    }\n    SqlDb.commit()?\n}",
+      "starterCode": "namespace notes_api\n\npub struct DbError {\n    message: str\n}\n\npub enum Param {\n    Int(i64)\n    Text(str)\n}\n\npub service SqlDb {\n    fn begin() -> () fails { DbError }\n    fn commit() -> () fails { DbError }\n    fn rollback() -> ()\n    fn exec(query: str, params: [Param]) -> u64 fails { DbError }\n}\n\npub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {\n    // TODO: begin transaction + errdefer rollback\n    // TODO: parameterized UPDATE returning affected row count\n    // TODO: fail DbError if affected == 0, else commit\n    let _ = id\n    let _ = new_title\n}",
+      "solutionCode": "namespace notes_api\n\npub struct DbError {\n    message: str\n}\n\npub enum Param {\n    Int(i64)\n    Text(str)\n}\n\npub service SqlDb {\n    fn begin() -> () fails { DbError }\n    fn commit() -> () fails { DbError }\n    fn rollback() -> ()\n    fn exec(query: str, params: [Param]) -> u64 fails { DbError }\n}\n\npub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {\n    SqlDb.begin()?\n    errdefer SqlDb.rollback()\n    let params = [Param.Text(new_title.clone()), Param.Int(id)]\n    let updated = SqlDb.exec(\"UPDATE notes SET title = ? WHERE id = ?\", params)?\n    if updated == 0 {\n        fail DbError { message: \"note not found\" }\n    }\n    SqlDb.commit()?\n}",
       "cliCommand": "blood check && blood test -k \"rename_note\"",
       "verifyHints": [
         "Place `errdefer SqlDb.rollback()` immediately after `SqlDb.begin()?`.",
@@ -1777,8 +1785,8 @@
       "quizCount": 2,
       "challengeTitle": "Leak-proof pooled read with empty check",
       "goal": "Write `load_non_empty(note_id: str) -> Option<str> needs { PgPool }` that acquires a `linear` `ConnLease`, queries the note, releases `move lease` on BOTH empty and non-empty paths, and returns `.None` if `body.is_empty()` or `.Some(body)` otherwise.",
-      "starterCode": "namespace notes_api\n\npub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {\n    // TODO: acquire lease, query_note, release move lease on every path\n    .None\n}",
-      "solutionCode": "namespace notes_api\n\npub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {\n    let .Some(lease) = PgPool.acquire() else {\n        return .None\n    }\n    let body = PgPool.query_note(lease, note_id)\n    PgPool.release(move lease)\n    if body.is_empty() {\n        .None\n    } else {\n        .Some(body)\n    }\n}",
+      "starterCode": "namespace notes_api\n\npub linear struct ConnLease {\n    id: u64\n}\n\npub service PgPool {\n    fn acquire() -> Option<ConnLease>\n    fn query_note(lease: ConnLease, id: str) -> str\n    fn release(move lease: ConnLease)\n}\n\npub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {\n    // TODO: acquire lease, query_note, release move lease on every path\n    let _ = note_id\n    .None\n}",
+      "solutionCode": "namespace notes_api\n\npub linear struct ConnLease {\n    id: u64\n}\n\npub service PgPool {\n    fn acquire() -> Option<ConnLease>\n    fn query_note(lease: ConnLease, id: str) -> str\n    fn release(move lease: ConnLease)\n}\n\npub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {\n    let .Some(lease) = PgPool.acquire() else {\n        return .None\n    }\n    let body = PgPool.query_note(lease, note_id)\n    PgPool.release(move lease)\n    if body.is_empty() {\n        .None\n    } else {\n        .Some(body)\n    }\n}",
       "cliCommand": "blood check && blood test -k \"load_non_empty\"",
       "verifyHints": [
         "Release `move lease` immediately after `query_note` so both branches of `if body.is_empty()` are already clean.",
@@ -1799,8 +1807,8 @@
       "quizCount": 2,
       "challengeTitle": "Rate-limited cache-aside HTTP status handler",
       "goal": "Write `fetch_with_status(client_key: str, note_id: str) -> u16 needs { Limiter, NoteCache, PgPool }` that returns `429` if rate-limited, `200` on cache hit or successful DB load (caching the result and releasing `move lease`), and `503` if the pool is busy.",
-      "starterCode": "namespace notes_api\n\npub fn fetch_with_status(client_key: str, note_id: str) -> u16\n    needs { Limiter, NoteCache, PgPool }\n{\n    // TODO: 429 on rate limit, 200 on cache hit or DB load, 503 on pool busy\n    503\n}",
-      "solutionCode": "namespace notes_api\n\npub fn fetch_with_status(client_key: str, note_id: str) -> u16\n    needs { Limiter, NoteCache, PgPool }\n{\n    if !Limiter.allow(client_key) {\n        return 429\n    }\n    if NoteCache.get(note_id) is .Some(_) {\n        return 200\n    }\n    let .Some(lease) = PgPool.acquire() else {\n        return 503\n    }\n    let body = PgPool.query_note(lease, note_id)\n    PgPool.release(move lease)\n    NoteCache.put(note_id, body)\n    200\n}",
+      "starterCode": "namespace notes_api\n\npub linear struct ConnLease {\n    id: u64\n}\n\npub service Limiter {\n    fn allow(key: str) -> bool\n}\n\npub service NoteCache {\n    fn get(id: str) -> Option<str>\n    fn put(id: str, body: str)\n}\n\npub service PgPool {\n    fn acquire() -> Option<ConnLease>\n    fn query_note(lease: ConnLease, id: str) -> str\n    fn release(move lease: ConnLease)\n}\n\npub fn fetch_with_status(client_key: str, note_id: str) -> u16\n    needs { Limiter, NoteCache, PgPool }\n{\n    // TODO: 429 on rate limit, 200 on cache hit or DB load, 503 on pool busy\n    let _ = client_key\n    let _ = note_id\n    503\n}",
+      "solutionCode": "namespace notes_api\n\npub linear struct ConnLease {\n    id: u64\n}\n\npub service Limiter {\n    fn allow(key: str) -> bool\n}\n\npub service NoteCache {\n    fn get(id: str) -> Option<str>\n    fn put(id: str, body: str)\n}\n\npub service PgPool {\n    fn acquire() -> Option<ConnLease>\n    fn query_note(lease: ConnLease, id: str) -> str\n    fn release(move lease: ConnLease)\n}\n\npub fn fetch_with_status(client_key: str, note_id: str) -> u16\n    needs { Limiter, NoteCache, PgPool }\n{\n    if !Limiter.allow(client_key) {\n        return 429\n    }\n    if NoteCache.get(note_id) is .Some(_) {\n        return 200\n    }\n    let .Some(lease) = PgPool.acquire() else {\n        return 503\n    }\n    let body = PgPool.query_note(lease, note_id)\n    PgPool.release(move lease)\n    NoteCache.put(note_id, body)\n    200\n}",
       "cliCommand": "blood check && blood test -k \"fetch_with_status\"",
       "verifyHints": [
         "Return `429` immediately when `!Limiter.allow(client_key)`.",
@@ -1822,8 +1830,8 @@
       "quizCount": 2,
       "challengeTitle": "Safe HTML status badge",
       "goal": "Write `render_status_badge(label: str, healthy: bool) -> str` that escapes `label` using `escape_html`, chooses class `\"ok\"` when `healthy` is true or `\"down\"` otherwise, and returns `<span class=\"badge ok\">...</span>`.",
-      "starterCode": "namespace notes_api\n\npub fn render_status_badge(label: str, healthy: bool) -> str {\n    // TODO: escape label, pick \"ok\" or \"down\", return <span> HTML\n    \"\"\n}",
-      "solutionCode": "namespace notes_api\n\npub fn render_status_badge(label: str, healthy: bool) -> str {\n    let safe = escape_html(label)\n    let cls = if healthy { \"ok\" } else { \"down\" }\n    \"<span class=\\\"badge $cls\\\">$safe</span>\"\n}",
+      "starterCode": "namespace notes_api\n\npub fn escape_html(raw: str) -> str {\n    let s = raw.replace(\"&\", \"&amp;\")\n    let s = s.replace(\"<\", \"&lt;\")\n    let s = s.replace(\">\", \"&gt;\")\n    s.replace(\"\\\"\", \"&quot;\")\n}\n\npub fn render_status_badge(label: str, healthy: bool) -> str {\n    // TODO: escape label, pick \"ok\" or \"down\", return <span> HTML\n    let _ = label\n    let _ = healthy\n    \"\"\n}",
+      "solutionCode": "namespace notes_api\n\npub fn escape_html(raw: str) -> str {\n    let s = raw.replace(\"&\", \"&amp;\")\n    let s = s.replace(\"<\", \"&lt;\")\n    let s = s.replace(\">\", \"&gt;\")\n    s.replace(\"\\\"\", \"&quot;\")\n}\n\npub fn render_status_badge(label: str, healthy: bool) -> str {\n    let safe = escape_html(label)\n    let cls = if healthy { \"ok\" } else { \"down\" }\n    \"<span class=\\\"badge $cls\\\">$safe</span>\"\n}",
       "cliCommand": "blood check && blood test -k \"render_status_badge\"",
       "verifyHints": [
         "Call `escape_html(label)` first so `<script>` or quotes cannot break the span.",
@@ -1845,8 +1853,8 @@
       "quizCount": 2,
       "challengeTitle": "Instrument a route with metrics and std.Log",
       "goal": "Write `record_request(route: str, status: u16) needs { std.Log, PageMetrics }` that calls `PageMetrics.inc_render(route)` and logs `\"route=$route status=$status\"` with `std.Log.info`.",
-      "starterCode": "namespace notes_api\n\npub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {\n    // TODO: increment PageMetrics and emit std.Log.info\n}",
-      "solutionCode": "namespace notes_api\n\npub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {\n    PageMetrics.inc_render(route)\n    std.Log.info(\"route=$route status=$status\")\n}",
+      "starterCode": "namespace notes_api\n\npub service PageMetrics {\n    fn inc_render(route: str)\n}\n\npub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {\n    // TODO: increment PageMetrics and emit std.Log.info\n    let _ = route\n    let _ = status\n}",
+      "solutionCode": "namespace notes_api\n\npub service PageMetrics {\n    fn inc_render(route: str)\n}\n\npub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {\n    PageMetrics.inc_render(route)\n    std.Log.info(\"route=$route status=$status\")\n}",
       "cliCommand": "blood check && blood test -k \"record_request\"",
       "verifyHints": [
         "Use string interpolation `\"route=$route status=$status\"` directly inside `std.Log.info(...)`.",
@@ -1867,8 +1875,8 @@
       "quizCount": 2,
       "challengeTitle": "Deterministic route test with ClockSource.Fixed & KvStore.Memory",
       "goal": "Write a `test` block that provides `KvStore.Memory` and `ClockSource.Fixed`, calls `save_timestamped(\"note-1\", \"hi\")`, asserts the returned string equals `\"1700000000000:hi\"`, and asserts `KvStore.get(\"note-1\")` returns `.Some(\"1700000000000:hi\")`.",
-      "starterCode": "namespace notes_api\n\ntest \"deterministic timestamped save\" {\n    // TODO: provide KvStore.Memory and ClockSource.Fixed\n    // TODO: call save_timestamped(\"note-1\", \"hi\") and assert result and stored value\n}",
-      "solutionCode": "namespace notes_api\n\ntest \"deterministic timestamped save\" {\n    provide { KvStore.Memory, ClockSource.Fixed } {\n        let out = save_timestamped(\"note-1\", \"hi\")\n        assert out == \"1700000000000:hi\"\n        assert KvStore.get(\"note-1\") is .Some(v) && v == \"1700000000000:hi\"\n    }\n}",
+      "starterCode": "namespace notes_api\n\npub service ClockSource {\n    fn now_ms() -> u64\n}\n\npub layer ClockSource.Fixed: ClockSource {\n    fn now_ms() -> u64 { 1_700_000_000_000 }\n}\n\npub service KvStore {\n    fn put(key: str, val: str)\n    fn get(key: str) -> Option<str>\n}\n\npriv fn drop_kv(move m: std.sync.Mutex<Map<str, str>>) {\n    let _ = std.sync.Mutex.into_inner(move m)\n}\n\npub layer KvStore.Memory: KvStore {\n    let entries: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())\n    defer drop_kv(move entries)\n    fn put(key: str, val: str) {\n        entries.with { mut m =>\n            m.insert(key.clone(), val.clone())\n        }\n    }\n    fn get(key: str) -> Option<str> {\n        entries.with { mut m =>\n            m.lookup(key)\n        }\n    }\n}\n\npub fn save_timestamped(key: str, body: str) -> str\n    needs { KvStore, ClockSource }\n{\n    let ts = ClockSource.now_ms()\n    let packed = \"$ts:$body\"\n    KvStore.put(key, packed)\n    packed\n}\n\ntest \"deterministic timestamped save\" {\n    // TODO: provide KvStore.Memory and ClockSource.Fixed\n    // TODO: call save_timestamped(\"note-1\", \"hi\") and assert result and stored value\n    assert true\n}",
+      "solutionCode": "namespace notes_api\n\npub service ClockSource {\n    fn now_ms() -> u64\n}\n\npub layer ClockSource.Fixed: ClockSource {\n    fn now_ms() -> u64 { 1_700_000_000_000 }\n}\n\npub service KvStore {\n    fn put(key: str, val: str)\n    fn get(key: str) -> Option<str>\n}\n\npriv fn drop_kv(move m: std.sync.Mutex<Map<str, str>>) {\n    let _ = std.sync.Mutex.into_inner(move m)\n}\n\npub layer KvStore.Memory: KvStore {\n    let entries: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())\n    defer drop_kv(move entries)\n    fn put(key: str, val: str) {\n        entries.with { mut m =>\n            m.insert(key.clone(), val.clone())\n        }\n    }\n    fn get(key: str) -> Option<str> {\n        entries.with { mut m =>\n            m.lookup(key)\n        }\n    }\n}\n\npub fn save_timestamped(key: str, body: str) -> str\n    needs { KvStore, ClockSource }\n{\n    let ts = ClockSource.now_ms()\n    let packed = \"$ts:$body\"\n    KvStore.put(key, packed)\n    packed\n}\n\ntest \"deterministic timestamped save\" {\n    provide { KvStore.Memory, ClockSource.Fixed } {\n        let out = save_timestamped(\"note-1\", \"hi\")\n        assert out == \"1700000000000:hi\"\n        assert KvStore.get(\"note-1\") is .Some(v) && v == \"1700000000000:hi\"\n    }\n}",
       "cliCommand": "blood test -k \"deterministic timestamped save\"",
       "verifyHints": [
         "Wire both `KvStore.Memory` and `ClockSource.Fixed` inside one `provide { ... }` block.",
@@ -1890,8 +1898,8 @@
       "quizCount": 2,
       "challengeTitle": "Assert-backed SSE framing invariant test",
       "goal": "Write a `test \"sse frame always ends with blank line\"` block that calls `format_sse(\"ping\", \"ok\")` and asserts both `.starts_with(\"event: ping\")` and `.ends_with(\"\\n\\n\")` so `assertless_test` passes cleanly.",
-      "starterCode": "namespace notes_api\n\ntest \"sse frame always ends with blank line\" {\n    // TODO: call format_sse(\"ping\", \"ok\") and assert prefix and suffix invariants\n}",
-      "solutionCode": "namespace notes_api\n\ntest \"sse frame always ends with blank line\" {\n    let frame = format_sse(\"ping\", \"ok\")\n    assert frame.starts_with(\"event: ping\")\n    assert frame.ends_with(\"\\n\\n\")\n}",
+      "starterCode": "namespace notes_api\n\npub fn format_sse(event: str, data: str) -> str {\n    \"event: $event\\ndata: $data\\n\\n\"\n}\n\ntest \"sse frame always ends with blank line\" {\n    // TODO: call format_sse(\"ping\", \"ok\") and assert prefix and suffix invariants\n    assert true\n}",
+      "solutionCode": "namespace notes_api\n\npub fn format_sse(event: str, data: str) -> str {\n    \"event: $event\\ndata: $data\\n\\n\"\n}\n\ntest \"sse frame always ends with blank line\" {\n    let frame = format_sse(\"ping\", \"ok\")\n    assert frame.starts_with(\"event: ping\")\n    assert frame.ends_with(\"\\n\\n\")\n}",
       "cliCommand": "blood test -k \"sse frame\" && blood lint",
       "verifyHints": [
         "Every `test` block needs at least one `assert` (or `fail`/`?`) to satisfy `assertless_test`.",

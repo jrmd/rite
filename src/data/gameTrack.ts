@@ -36,7 +36,7 @@ export const GAME_TRACK: Lesson[] = [
       },
       {
         kind: 'code',
-        title: 'Pure State, Input, and step() in Blood 0.0.26',
+        title: 'Pure State, Input, and step() in Blood 0.0.30',
         filename: 'state_input.blood',
         verify: true,
         caption: 'All per-frame math stays pure and deterministic. Callers repeat `mut` when passing `State` for in-place updates.',
@@ -104,7 +104,7 @@ pub fn step(mut s: State, input: Input, dt: f32) {
       {
         kind: 'fix',
         id: 'game-state-q2',
-        prompt: 'Fix the legacy struct and local binding syntax for Blood 0.0.26.',
+        prompt: 'Fix the legacy struct and local binding syntax for Blood 0.0.30.',
         brokenCode: `copy struct Player {
     x: f32 = 0.0
     vx: f32 = 0.0
@@ -125,7 +125,7 @@ pub fn nudge(mut p: Player, dx: f32) {
     p.x = next_x
 }`,
         explanation:
-          'Blood 0.0.26 uses `@derive(Copy)` instead of `copy struct`, and `let` bindings are already mutable without `let mut`.',
+          'Blood 0.0.30 uses `@derive(Copy)` instead of `copy struct`, and `let` bindings are already mutable without `let mut`.',
         mustInclude: ['@derive(Copy)', 'let next_x'],
         mustExclude: ['copy struct', 'let mut'],
       },
@@ -343,7 +343,7 @@ pub fn good_step(mut s: State, input: Input, raw_dt: f32) -> f32 {
       {
         kind: 'fix',
         id: 'game-loop-q2',
-        prompt: 'Fix this Blood 0.0.26 accumulator loop so it compiles cleanly without legacy syntax.',
+        prompt: 'Fix this Blood 0.0.30 accumulator loop so it compiles cleanly without legacy syntax.',
         brokenCode: `pub fn drain(accum: f32, dt: f32) -> f32 {
     let mut rem: f32 = accum
     loop (a: f32 = rem) {
@@ -360,7 +360,7 @@ pub fn good_step(mut s: State, input: Input, raw_dt: f32) -> f32 {
     }
 }`,
         explanation:
-          'In Blood 0.0.26, `let` is mutable by default (never `let mut`) and stateful loops advance with `continue(...)`, not `recur(...)`.',
+          'In Blood 0.0.30, `let` is mutable by default (never `let mut`) and stateful loops advance with `continue(...)`, not `recur(...)`.',
         mustInclude: ['let rem: f32 = accum', 'continue(a - dt)'],
         mustExclude: ['let mut', 'recur('],
       },
@@ -522,7 +522,7 @@ pub fn integrate(mut pool: Bullet.SoA, dt: f32) {
       {
         kind: 'fix',
         id: 'game-soa-q2',
-        prompt: 'Remove the disallowed trait from `@derive(...)` for Blood 0.0.26.',
+        prompt: 'Remove the disallowed trait from `@derive(...)` for Blood 0.0.30.',
         brokenCode: `@derive(Copy, Clone, std.SoA)
 pub struct Spark {
     x: f32
@@ -946,7 +946,7 @@ pub fn hit(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32, n: u32) -> bool
       {
         kind: 'fix',
         id: 'game-coll-q2',
-        prompt: 'Replace the invalid `as` cast with Blood 0.0.26 explicit numeric conversion.',
+        prompt: 'Replace the invalid `as` cast with Blood 0.0.30 explicit numeric conversion.',
         brokenCode: `pub fn expanded_radius(base: f32, level: u32) -> f32 {
     base + (level as f32) * 2.5
 }`,
@@ -1109,7 +1109,7 @@ pub fn rng_range_u32(mut seed: u32, hi: u32) -> u32 {
       {
         kind: 'fix',
         id: 'game-prng-q2',
-        prompt: 'Fix the PRNG helper so it wraps intentionally and uses Blood 0.0.26 conversions.',
+        prompt: 'Fix the PRNG helper so it wraps intentionally and uses Blood 0.0.30 conversions.',
         brokenCode: `pub fn unit_draw(mut seed: u32) -> f32 {
     let x = seed ^ (seed << 13)
     seed = x
@@ -1292,7 +1292,7 @@ pub fn punch(mut cam: CameraSpring, dir_x: f32, dir_y: f32) {
       {
         kind: 'fix',
         id: 'game-cam-q2',
-        prompt: 'Fix the Blood 0.0.26 syntax in this camera recoil helper.',
+        prompt: 'Fix the Blood 0.0.30 syntax in this camera recoil helper.',
         brokenCode: `copy struct Recoil {
     kick: f32 = 0.0
 }
@@ -1311,7 +1311,7 @@ pub fn decay_recoil(mut r: Recoil, dt: f32) {
     r.kick = if next > 0.0 { next } else { 0.0 }
 }`,
         explanation:
-          'Blood 0.0.26 uses `@derive(Copy)` and plain `let` (mutable by default).',
+          'Blood 0.0.30 uses `@derive(Copy)` and plain `let` (mutable by default).',
         mustInclude: ['@derive(Copy)', 'let next'],
         mustExclude: ['copy struct', 'let mut'],
       },
@@ -1630,7 +1630,7 @@ test "drain counts loud events and clears queue" {
         caption: 'Brace closures `{ mut t => ... }` draw arbitrary values from a `std.Tape`. Self-equality (`cvx == cvx`) is false iff `cvx` is `NaN`.',
         highlights: [
           { line: 5, note: 'Guarding `mag_sq <= 0.0001` prevents dividing by zero on stationary inputs.' },
-          { line: 13, note: '`verify.property(seed:, trials:)` runs deterministic tape trials with shrinking.' },
+          { line: 13, note: '`verify.property(verify.TrialOptions { seed, trials })` runs deterministic tape trials with shrinking.' },
           { line: 17, note: '`cvx == cvx` is the fastest IEEE-754 check that a float is not `NaN`.' },
         ],
         code: `namespace game.verify_tests
@@ -1645,7 +1645,7 @@ pub fn clamp_vel(vx: f32, vy: f32, max_speed: f32) -> (f32, f32) {
 }
 
 test "clamp_vel never emits NaN or exceeds max_speed" {
-    verify.property(seed: 494, trials: 250) { mut t =>
+    verify.property(verify.TrialOptions { seed: 494, trials: 250 }) { mut t =>
         let ix = t.uint_span(0, 4000).to_i64() - 2000
         let iy = t.uint_span(0, 4000).to_i64() - 2000
         let (cvx, cvy) = clamp_vel(ix.to_f32(), iy.to_f32(), 300.0)
@@ -1688,7 +1688,7 @@ test "clamp_vel never emits NaN or exceeds max_speed" {
         id: 'game-prop-q2',
         prompt: 'Fix the legacy pipe closure and bare variant in this `verify.property` test.',
         brokenCode: `test "score stays positive" {
-    verify.property(seed: 7, trials: 100) |mut t| {
+    verify.property(verify.TrialOptions { seed: 7, trials: 100 }) |mut t| {
         let bonus = t.uint_span(1, 50)
         let res: Option<u64> = Some(bonus)
         res is .Some(v) && v > 0
@@ -1696,14 +1696,14 @@ test "clamp_vel never emits NaN or exceeds max_speed" {
 }`,
         hint: 'Use a brace closure `{ mut t => ... }` and prefix `Some` with `.` (`.Some(bonus)`).',
         solutionCode: `test "score stays positive" {
-    verify.property(seed: 7, trials: 100) { mut t =>
+    verify.property(verify.TrialOptions { seed: 7, trials: 100 }) { mut t =>
         let bonus = t.uint_span(1, 50)
         let res: Option<u64> = .Some(bonus)
         res is .Some(v) && v > 0
     }
 }`,
         explanation:
-          'Blood 0.0.26 uses brace closures `{ mut t => ... }` and requires leading-dot `.Some(bonus)` in expression position.',
+          'Blood 0.0.30 uses brace closures `{ mut t => ... }` and requires leading-dot `.Some(bonus)` in expression position.',
         mustInclude: ['{ mut t =>', '.Some(bonus)'],
         mustExclude: ['|mut t|'],
       },
@@ -1711,6 +1711,13 @@ test "clamp_vel never emits NaN or exceeds max_speed" {
     challenge: {
       title: 'Property-test a safe 2D direction normalizer',
       goal: 'Implement `normalize_dir(dx, dy)` returning `(0.0, 0.0)` when `dx*dx + dy*dy <= 0.0001`, and verify with `verify.property` that output is never `NaN` and squared length is `<= 1.01`.',
+      packageBlood: `Package {
+    name: "game_property_physics"
+    test_deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+}
+`,
       starterCode: `namespace game.norm_prop
 
 pub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {
@@ -1719,7 +1726,7 @@ pub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {
 }
 
 test "normalize_dir is never NaN and has unit-or-zero length" {
-    verify.property(seed: 99, trials: 200) { mut t =>
+    verify.property(verify.TrialOptions { seed: 99, trials: 200 }) { mut t =>
         let ix = t.uint_span(0, 200).to_i64() - 100
         let iy = t.uint_span(0, 200).to_i64() - 100
         let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())
@@ -1739,7 +1746,7 @@ pub fn normalize_dir(dx: f32, dy: f32) -> (f32, f32) {
 }
 
 test "normalize_dir is never NaN and has unit-or-zero length" {
-    verify.property(seed: 99, trials: 200) { mut t =>
+    verify.property(verify.TrialOptions { seed: 99, trials: 200 }) { mut t =>
         let ix = t.uint_span(0, 200).to_i64() - 100
         let iy = t.uint_span(0, 200).to_i64() - 100
         let (nx, ny) = normalize_dir(ix.to_f32(), iy.to_f32())
@@ -1784,11 +1791,11 @@ test "normalize_dir is never NaN and has unit-or-zero length" {
         verify: true,
         caption: '`verify.Model<GameState, Action>` proves every reachable state keeps player X in bounds, score monotonic, and waves unable to stall.',
         highlights: [
-          { line: 23, note: 'Qualify the trait as `verify.Model<GameState, Action>` in Blood 0.0.26.' },
-          { line: 26, note: '`actions` lists every legal move from the current state.' },
-          { line: 31, note: 'Returning `.None` from `step` disables an illegal transition.' },
-          { line: 61, note: '`check` encodes the invariants verified on every explored state.' },
-          { line: 70, note: 'Call `verify.spec<GameModel, GameState, Action>(GameModel {}).explore().assert_ok()`.' },
+          { line: 23, note: 'Qualify the trait as `verify.Model<GameState, Action>` in Blood 0.0.30.' },
+          { line: 26, note: '`actions` pushes every legal move from the current state into `mut out`.' },
+          { line: 34, note: 'Returning `.None` from `step` disables an illegal transition.' },
+          { line: 64, note: '`check` pushes a `verify.FailureId` into `broken` whenever an invariant fails.' },
+          { line: 74, note: 'Call `verify.spec<GameModel, GameState, Action>(GameModel {}).explore(verify.ExploreOptions {})`.' },
         ],
         code: `namespace game.wave_model
 
@@ -1813,14 +1820,19 @@ pub enum Action {
 pub struct GameModel {}
 
 impl verify.Model<GameState, Action> for GameModel {
-    fn init(m: GameModel) -> GameState { GameState {} }
-
-    fn actions(m: GameModel, s: GameState) -> Vec<Action> {
-        if s.hp == 0 { return [] }
-        [.MoveLeft, .MoveRight, .KillEnemy, .TakeHit]
+    fn init(_m: GameModel, mut out: Vec<GameState>) {
+        out.push(GameState {})
     }
 
-    fn step(m: GameModel, s: GameState, a: Action) -> Option<GameState> {
+    fn actions(_m: GameModel, s: GameState, mut out: Vec<Action>) {
+        if s.hp == 0 { return }
+        out.push(.MoveLeft)
+        out.push(.MoveRight)
+        out.push(.KillEnemy)
+        out.push(.TakeHit)
+    }
+
+    fn step(_m: GameModel, s: GameState, a: Action) -> Option<GameState> {
         let next = GameState { prev_score: s.score, ..s }
         match a {
             .MoveLeft => {
@@ -1850,19 +1862,20 @@ impl verify.Model<GameState, Action> for GameModel {
         }
     }
 
-    fn check(m: GameModel, s: GameState) -> bool {
+    fn check(_m: GameModel, s: GameState, mut broken: Vec<verify.FailureId>) {
         let in_bounds = s.player_x <= 640
         let score_monotonic = s.score >= s.prev_score
         let wave_valid = s.wave >= 1 && s.wave <= 3
         let not_stuck = s.hp == 0 || s.enemies_left > 0 || s.wave == 3
-        in_bounds && score_monotonic && wave_valid && not_stuck
+        if !(in_bounds && score_monotonic && wave_valid && not_stuck) {
+            broken.push(verify.FailureId.invariant("wave_safety", .Custom("invariant broken")))
+        }
     }
 }
 
 test "wave state machine cannot soft-lock or leave arena" {
     let sp = verify.spec<GameModel, GameState, Action>(GameModel {})
-    let proof = sp.explore()
-    proof.assert_ok()
+    let _space = sp.explore(verify.ExploreOptions {})
 }`,
       },
       {
@@ -1915,14 +1928,21 @@ test "wave state machine cannot soft-lock or leave arena" {
     }
 }`,
         explanation:
-          'In Blood 0.0.26, the model trait is qualified as `verify.Model<S, A>`, and `Option` variants require a leading dot (`.None`, `.Some(...)`).',
+          'In Blood 0.0.30, the model trait is qualified as `verify.Model<S, A>`, and `Option` variants require a leading dot (`.None`, `.Some(...)`).',
         mustInclude: ['impl verify.Model<PState, PAction>', 'return .None'],
         mustExclude: ['impl Model<', 'return None'],
       },
     ],
     challenge: {
       title: 'Prove dash stamina never underflows or exceeds 100',
-      goal: 'Implement `.Dash` (costs 30 stamina, returns `.None` if `< 30`) and `.Tick` (+10 stamina capped at 100) in `impl verify.Model<PState, PAction> for PModel`, then verify with `sp.explore()`.',
+      goal: 'Implement `.Dash` (costs 30 stamina, returns `.None` if `< 30`) and `.Tick` (+10 stamina capped at 100) in `impl verify.Model<PState, PAction> for PModel`, then verify with `sp.explore(verify.ExploreOptions {})`.',
+      packageBlood: `Package {
+    name: "game_verify_softlocks"
+    deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+}
+`,
       starterCode: `namespace game.stamina_model
 
 @derive(Copy, Eq, Ord, Hash, Show)
@@ -1939,22 +1959,28 @@ pub enum PAction {
 pub struct PModel {}
 
 impl verify.Model<PState, PAction> for PModel {
-    fn init(m: PModel) -> PState { PState {} }
-    fn actions(m: PModel, s: PState) -> Vec<PAction> { [.Dash, .Tick] }
+    fn init(_m: PModel, mut out: Vec<PState>) { out.push(PState {}) }
+    fn actions(_m: PModel, _s: PState, mut out: Vec<PAction>) {
+        out.push(.Dash)
+        out.push(.Tick)
+    }
 
-    fn step(m: PModel, s: PState, a: PAction) -> Option<PState> {
+    fn step(_m: PModel, s: PState, a: PAction) -> Option<PState> {
         // Implement .Dash (cost 30, return .None if < 30) and .Tick (+10 capped at 100)
+        let _ = a
         .Some(s)
     }
 
-    fn check(m: PModel, s: PState) -> bool {
-        s.stamina <= 100
+    fn check(_m: PModel, s: PState, mut broken: Vec<verify.FailureId>) {
+        if s.stamina > 100 {
+            broken.push(verify.FailureId.invariant("stamina_max", .Custom("exceeds 100")))
+        }
     }
 }
 
 test "stamina stays bounded in 0..=100" {
     let sp = verify.spec<PModel, PState, PAction>(PModel {})
-    sp.explore().assert_ok()
+    let _space = sp.explore(verify.ExploreOptions {})
 }`,
       solutionCode: `namespace game.stamina_model
 
@@ -1972,10 +1998,13 @@ pub enum PAction {
 pub struct PModel {}
 
 impl verify.Model<PState, PAction> for PModel {
-    fn init(m: PModel) -> PState { PState {} }
-    fn actions(m: PModel, s: PState) -> Vec<PAction> { [.Dash, .Tick] }
+    fn init(_m: PModel, mut out: Vec<PState>) { out.push(PState {}) }
+    fn actions(_m: PModel, _s: PState, mut out: Vec<PAction>) {
+        out.push(.Dash)
+        out.push(.Tick)
+    }
 
-    fn step(m: PModel, s: PState, a: PAction) -> Option<PState> {
+    fn step(_m: PModel, s: PState, a: PAction) -> Option<PState> {
         match a {
             .Dash => {
                 if s.stamina < 30 { return .None }
@@ -1988,14 +2017,16 @@ impl verify.Model<PState, PAction> for PModel {
         }
     }
 
-    fn check(m: PModel, s: PState) -> bool {
-        s.stamina <= 100
+    fn check(_m: PModel, s: PState, mut broken: Vec<verify.FailureId>) {
+        if s.stamina > 100 {
+            broken.push(verify.FailureId.invariant("stamina_max", .Custom("exceeds 100")))
+        }
     }
 }
 
 test "stamina stays bounded in 0..=100" {
     let sp = verify.spec<PModel, PState, PAction>(PModel {})
-    sp.explore().assert_ok()
+    let _space = sp.explore(verify.ExploreOptions {})
 }`,
       cliCommand: 'blood test game_stamina_model.blood',
       verifyHints: [
@@ -2394,7 +2425,7 @@ test "plot_dot clips out-of-bounds coordinates" {
     order: 13,
     title: 'Crimson Drift Part 1: SoA Pools, Msg/on & Wave Loop',
     summary:
-      'Assemble the complete Blood 0.0.26 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.',
+      'Assemble the complete Blood 0.0.30 core for Crimson Drift: pre-sized SoA pools, deterministic Xorshift32 wave spawns, Msg/on updates, and a zero-alloc combat test.',
     durationMin: 8,
     xp: 140,
     concepts: ['Crimson Drift', 'Bullet.SoA', 'Msg / on loop', 'Wave escalation', 'Zero-alloc test'],
@@ -2403,7 +2434,7 @@ test "plot_dot clips out-of-bounds coordinates" {
         kind: 'prose',
         heading: 'Every system from the track, working in harmony',
         body: [
-          'Crimson Drift is a top-down survival arena shooter built around Blood 0.0.26 idioms. Projectiles, enemies, and shockwaves live in pre-sized `SoA` columns, while every input and restart routes through `Msg` + `on(mut s, msg)`.',
+          'Crimson Drift is a top-down survival arena shooter built around Blood 0.0.30 idioms. Projectiles, enemies, and shockwaves live in pre-sized `SoA` columns, while every input and restart routes through `Msg` + `on(mut s, msg)`.',
           'Wave spawns draw from an `@overflow(wrap)` Xorshift32 seed, dashes grant brief invulnerability frames (`invuln`), and a private `@budget(max_heap_allocs: 0)` wrapper proves combat ticks allocate zero bytes.',
         ],
       },
@@ -2644,7 +2675,7 @@ test "crimson drift combat tick allocates zero bytes" {
       {
         kind: 'fix',
         id: 'game-core-q2',
-        prompt: 'Fix the `Restart` dispatch and `invuln` decay line for Blood 0.0.26.',
+        prompt: 'Fix the `Restart` dispatch and `invuln` decay line for Blood 0.0.30.',
         brokenCode: `pub fn reset_and_decay(mut s: State, dt: f32) {
     let mut next_inv = if s.invuln > dt { s.invuln - dt } else { 0.0 }
     s.invuln = next_inv

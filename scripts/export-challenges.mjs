@@ -19,7 +19,7 @@ const OUT_DIR = path.join(REPO_ROOT, 'challenges')
 const OUT_FILE = path.join(OUT_DIR, 'manifest.json')
 const PACKAGE_JSON_FILE = path.join(REPO_ROOT, 'package.json')
 
-const BLOOD_VERSION = '0.0.26'
+const BLOOD_VERSION = '0.0.30'
 const TRACK_ORDER = ['core', 'advanced', 'wasm', 'game', 'native', 'web']
 
 /**

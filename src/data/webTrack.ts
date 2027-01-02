@@ -52,9 +52,9 @@ export const WEB_TRACK: Lesson[] = [
         Dep { name: "verify", source: .Blood }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
 }`,
         highlights: [
@@ -79,19 +79,19 @@ export const WEB_TRACK: Lesson[] = [
       {
         kind: 'callout',
         tone: 'warning',
-        title: 'Pre-alpha cryptography and TLS notice',
-        body: 'Blood\'s cryptography and TLS packages (`std.crypto`, BLAKE3 in `std.hash`, `pkg/tls`, `pkg/tls.io`, `pkg/http.tls`, `pkg/jwt`, `pkg/bls`, `pkg/kzg`, `pkg/merkle`, `pkg/secp256k1`) are early pre-alpha and unaudited. Do not use them in production. Terminate public TLS at Cloudflare, Caddy, Envoy, or nginx and bind Blood HTTP on loopback or a Unix socket.',
+        title: 'Crypto and TLS backends in Blood 0.0.30',
+        body: 'Blood has no default crypto or TLS backend. For real apps, add `crypto.awslc` (`allow_ffi: true, caps: [.Random]`) and `tls.awslc` (`allow_ffi: true, caps: [.Fs, .Random]`, backed by AWS-LC + Argon2) and provide `crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live` in `main` (note: `crypto.openssl` / `tls.openssl` were removed in 0.0.28). Use `crypto.Unaudited` / `tls.Unaudited` for tests only, or `tls.Disabled` when terminating TLS at Cloudflare, Caddy, Envoy, or nginx.',
       },
       {
         kind: 'table',
         title: 'Blood networking packages at a glance',
         headers: ['Package', 'Role', 'Production note'],
         rows: [
-          ['pkg/http', 'HTTP/1.1 & HTTP/2 clients/servers, routing, SSE, WebSockets', 'Terminate public TLS at a reverse proxy or edge'],
+          ['pkg/http', 'HTTP/1.1 & HTTP/2 clients/servers, routing, SSE, WebSockets', 'Client layers (`http.Client.Live` / `Host`) require a `tls.Tls` layer'],
           ['pkg/http.h3', 'HTTP/3 transport over pkg/quic', 'Uses native ngtcp2 + OpenSSL bindings'],
-          ['pkg/http.tls', 'HTTPS client support for pkg/http', 'Pre-alpha, unaudited; not for production'],
-          ['pkg/tls, pkg/tls.io', 'TLS 1.3 handshake and cert checks (only tls.io opens sockets)', 'Pre-alpha, unaudited; not for production'],
-          ['pkg/grpc', 'gRPC clients and servers over HTTP/2', 'Pair with pkg/proto and pkg/proto.gen'],
+          ['pkg/http.tls', 'HTTPS client support for pkg/http', 'Needs a `tls.Tls` layer (`tls.awslc` for real apps, `tls.Unaudited` for tests)'],
+          ['pkg/tls, pkg/tls.io, pkg/tls.awslc', 'TLS 1.3 service, socket stream, and AWS-LC backend', 'Provide `tls.awslc` (`allow_ffi: true`) for real apps or `tls.Disabled` behind a proxy'],
+          ['pkg/grpc', 'gRPC clients and servers over HTTP/2', 'Pair with pkg/proto and pkg/proto.gen (also requires `tls.Tls`)'],
           ['pkg/jsonrpc', 'JSON-RPC 2.0 messages, clients, and servers', 'Great for language servers and local daemons'],
         ],
       },
@@ -116,12 +116,12 @@ export const WEB_TRACK: Lesson[] = [
         }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
 }`,
-        note: 'Both direct `Dep.caps` and transitive `Grant { via: [...] }` paths are audited right in your manifest.',
+        note: 'Both direct `Dep.caps` and transitive `Grant { via: [...], source: .Blood }` paths are audited right in your manifest.',
       },
     ],
     quiz: [
@@ -142,21 +142,21 @@ export const WEB_TRACK: Lesson[] = [
       {
         kind: 'choice',
         id: 'web-http-caps-q2',
-        prompt: 'Which statement accurately describes `pkg/tls`, `pkg/tls.io`, and `pkg/http.tls` in Blood 0.0.26?',
+        prompt: 'Which statement accurately describes `pkg/tls`, `pkg/tls.io`, and `pkg/tls.awslc` in Blood 0.0.30?',
         options: [
-          'They are FIPS-certified and recommended for terminating public internet traffic directly.',
-          'They are early pre-alpha and unaudited, so production deployments should terminate TLS at a proxy or edge.',
+          'Pure-Blood `tls.Unaudited` is audited and enabled automatically by default.',
+          'Blood has no default TLS backend: provide `tls.awslc` (`allow_ffi: true`) for real apps, `tls.Unaudited` for tests only, or `tls.Disabled` behind a proxy.',
           'Both `tls` and `tls.io` open raw sockets directly on startup.',
           'They are enabled automatically without any `Grant` entry.',
         ],
         answerIndex: 1,
         explanation:
-          'Blood\'s crypto and TLS packages are early pre-alpha and unaudited, not for production. Only `tls.io` touches sockets; `tls` requests `.Fs` for certificates.',
+          'Blood 0.0.30 requires an explicit `tls.Tls` provider: `tls.awslc` (`allow_ffi: true`, AWS-LC) for real apps, `tls.Unaudited` for tests, or `tls.Disabled` for plaintext/proxy setups. Only `tls.io` touches sockets.',
       },
     ],
     challenge: {
       title: 'Declare explicit http capabilities and grants',
-      goal: 'Complete `package.blood` for `notes_api` by granting `http` its direct `.Clock, .Fs, .Net, .Process, .Random, .Scheduler` capabilities and adding transitive `Grant` entries for `["http", "schedule"]`, `["http", "tls"]`, and `["http", "tls.io"]`.',
+      goal: 'Complete `package.blood` for `notes_api` by granting `http` its direct `.Clock, .Fs, .Net, .Process, .Random, .Scheduler` capabilities and adding transitive `Grant` entries (with `source: .Blood`) for `["http", "schedule"]`, `["http", "tls"]`, and `["http", "tls.io"]`.',
       starterCode: `Package {
     name: "notes_api"
     entry: "notes_api.main"
@@ -167,7 +167,7 @@ export const WEB_TRACK: Lesson[] = [
             // TODO: add caps
         }
     ]
-    // TODO: add transitive grants
+    // TODO: add transitive grants with source: .Blood
 }`,
       solutionCode: `Package {
     name: "notes_api"
@@ -180,15 +180,15 @@ export const WEB_TRACK: Lesson[] = [
         }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
 }`,
       cliCommand: 'blood pkg lock && blood check',
       verifyHints: [
         'Direct capabilities belong in `caps: [...]` inside `Dep`.',
-        'Each transitive `Grant` begins with `"http"` in `via: ["http", ...]`.',
+        'Each transitive `Grant` requires `source: .Blood` and begins with `"http"` in `via: ["http", ...]`.',
         'Keep `tls` limited to `[.Fs]` and `tls.io` to `[.Fs, .Net]`.',
       ],
     },
@@ -342,7 +342,7 @@ pub fn route(req: Request) -> Response needs { std.sys.Clock } fails { ApiError 
       {
         kind: 'fix',
         id: 'web-http-server-q2',
-        prompt: 'Fix this route handler signature and guard so it compiles cleanly under Blood 0.0.26 rules.',
+        prompt: 'Fix this route handler signature and guard so it compiles cleanly under Blood 0.0.30 rules.',
         brokenCode: `pub fn health(req: Request) needs { std.sys.Clock } -> Response {
     match req.method {
         Method.Get if std.sys.Clock.now() > 0 => Response.text(200, "ok")
@@ -567,7 +567,7 @@ let child = doc.get_view("payload")`,
       {
         kind: 'fix',
         id: 'web-json-cursor-q2',
-        prompt: 'Fix this JSON DTO and decoder so it compiles under Blood 0.0.26 (no `std.Clone` derive, proper `->` before `fails`).',
+        prompt: 'Fix this JSON DTO and decoder so it compiles under Blood 0.0.30 (no `std.Clone` derive, proper `->` before `fails`).',
         brokenCode: `@derive(std.Json, std.Clone)
 pub struct EchoReq {
     @std.Json(rename: "reqId")
@@ -773,7 +773,7 @@ headers.insert(raw_key, raw_val) // keyed SipHash-1-3`,
       {
         kind: 'fix',
         id: 'web-json-sec-q2',
-        prompt: 'Fix this untrusted header table so it is HashDoS-safe and uses valid Blood 0.0.26 syntax (no `let mut`).',
+        prompt: 'Fix this untrusted header table so it is HashDoS-safe and uses valid Blood 0.0.30 syntax (no `let mut`).',
         brokenCode: `pub fn index_headers(pairs: [(str, str)]) -> std.Map<str, str> {
     let mut out: std.Map<str, str> = std.Map.new()
     for p in pairs {
@@ -800,11 +800,24 @@ headers.insert(raw_key, raw_val) // keyed SipHash-1-3`,
       goal: 'Write `error_status(err: AppError) -> u16` that maps `AppError.BadJson` to `400`, `AppError.Missing` to `404`, and `AppError.StoreFailed` to `500` without leaking internal details.',
       starterCode: `namespace notes_api
 
+pub enum AppError {
+    BadJson { reason: str }
+    Missing { resource: str }
+    StoreFailed { detail: str }
+}
+
 pub fn error_status(err: AppError) -> u16 {
     // TODO: exhaustively match AppError -> 400, 404, 500
+    let _ = err
     500
 }`,
       solutionCode: `namespace notes_api
+
+pub enum AppError {
+    BadJson { reason: str }
+    Missing { resource: str }
+    StoreFailed { detail: str }
+}
 
 pub fn error_status(err: AppError) -> u16 {
     match err {
@@ -901,11 +914,11 @@ pub fn create_note_with_audit(title: str, body: str) -> () needs { SqlDb } fails
 
     let insert_sql = "INSERT INTO notes (title, body) VALUES (?, ?)"
     let p1 = [Param.Text(title.clone()), Param.Text(body.clone())]
-    SqlDb.exec(insert_sql, p1.view_of())?
+    SqlDb.exec(insert_sql, p1)?
 
     let audit_sql = "INSERT INTO audit_log (action, subject) VALUES (?, ?)"
     let p2 = [Param.Text("note.create"), Param.Text(title.clone())]
-    SqlDb.exec(audit_sql, p2.view_of())?
+    SqlDb.exec(audit_sql, p2)?
 
     SqlDb.commit()?
 }`,
@@ -924,7 +937,7 @@ pub fn create_note_with_audit(title: str, body: str) -> () needs { SqlDb } fails
           },
           {
             line: 32,
-            note: 'Bind the parameter array in a `let` local and pass `.view_of()` so the slice borrows live storage.',
+            note: 'Arrays like `[Param; 2]` auto-borrow directly into `[Param]` slice parameters with no `.view_of()` needed.',
           },
         ],
       },
@@ -939,7 +952,7 @@ SqlDb.exec(q, [])?`,
         prefer: `SqlDb.begin()?
 errdefer SqlDb.rollback()
 let params = [Param.Text(title.clone())]
-SqlDb.exec("INSERT INTO notes (title) VALUES (?)", params.view_of())?
+SqlDb.exec("INSERT INTO notes (title) VALUES (?)", params)?
 SqlDb.commit()?`,
         note: 'Blood\'s `"$var"` interpolation is great for logs and SSE frames, never for SQL text.',
       },
@@ -949,7 +962,7 @@ SqlDb.commit()?`,
         items: [
           {
             label: 'Add SQL packages',
-            detail: 'Install `bsqlite`, `sql`, and `sql.sqlite` and grant the `.Fs` / `.Db` caps printed by `blood pkg add`.',
+            detail: 'Install `bsqlite`, `sql`, and `sql.sqlite` and grant the `[.Clock, .Fs, .Random, .Stdio]` caps printed by `blood pkg add` (`sql.sqlite` also requires `std.sys.Random` for per-connection SQL `random()` seeding).',
             code: 'blood pkg add bsqlite sql sql.sqlite && blood pkg lock',
           },
           {
@@ -988,12 +1001,12 @@ SqlDb.commit()?`,
     SqlDb.exec("INSERT INTO notes (title) VALUES ('$title')", [])?
     SqlDb.commit()?
 }`,
-        hint: 'Add `errdefer SqlDb.rollback()` after `begin()?`, replace `\'$title\'` with `?`, and pass `[Param.Text(title.clone())]` via `.view_of()`.',
+        hint: 'Add `errdefer SqlDb.rollback()` after `begin()?`, replace `\'$title\'` with `?`, and pass `[Param.Text(title.clone())]` as the slice parameter.',
         solutionCode: `pub fn save_title(title: str) -> () needs { SqlDb } fails { DbError } {
     SqlDb.begin()?
     errdefer SqlDb.rollback()
     let params = [Param.Text(title.clone())]
-    SqlDb.exec("INSERT INTO notes (title) VALUES (?)", params.view_of())?
+    SqlDb.exec("INSERT INTO notes (title) VALUES (?)", params)?
     SqlDb.commit()?
 }`,
         explanation:
@@ -1007,18 +1020,52 @@ SqlDb.commit()?`,
       goal: 'Implement `rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError }` that opens a transaction, attaches `errdefer SqlDb.rollback()`, runs a parameterized `UPDATE notes SET title = ? WHERE id = ?`, fails `DbError { message: "note not found" }` if `0` rows changed, and commits.',
       starterCode: `namespace notes_api
 
+pub struct DbError {
+    message: str
+}
+
+pub enum Param {
+    Int(i64)
+    Text(str)
+}
+
+pub service SqlDb {
+    fn begin() -> () fails { DbError }
+    fn commit() -> () fails { DbError }
+    fn rollback() -> ()
+    fn exec(query: str, params: [Param]) -> u64 fails { DbError }
+}
+
 pub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {
     // TODO: begin transaction + errdefer rollback
     // TODO: parameterized UPDATE returning affected row count
     // TODO: fail DbError if affected == 0, else commit
+    let _ = id
+    let _ = new_title
 }`,
       solutionCode: `namespace notes_api
+
+pub struct DbError {
+    message: str
+}
+
+pub enum Param {
+    Int(i64)
+    Text(str)
+}
+
+pub service SqlDb {
+    fn begin() -> () fails { DbError }
+    fn commit() -> () fails { DbError }
+    fn rollback() -> ()
+    fn exec(query: str, params: [Param]) -> u64 fails { DbError }
+}
 
 pub fn rename_note(id: i64, new_title: str) -> () needs { SqlDb } fails { DbError } {
     SqlDb.begin()?
     errdefer SqlDb.rollback()
     let params = [Param.Text(new_title.clone()), Param.Int(id)]
-    let updated = SqlDb.exec("UPDATE notes SET title = ? WHERE id = ?", params.view_of())?
+    let updated = SqlDb.exec("UPDATE notes SET title = ? WHERE id = ?", params)?
     if updated == 0 {
         fail DbError { message: "note not found" }
     }
@@ -1168,11 +1215,32 @@ pub fn load_note_pooled(note_id: str) -> Option<str> needs { PgPool } {
       goal: 'Write `load_non_empty(note_id: str) -> Option<str> needs { PgPool }` that acquires a `linear` `ConnLease`, queries the note, releases `move lease` on BOTH empty and non-empty paths, and returns `.None` if `body.is_empty()` or `.Some(body)` otherwise.',
       starterCode: `namespace notes_api
 
+pub linear struct ConnLease {
+    id: u64
+}
+
+pub service PgPool {
+    fn acquire() -> Option<ConnLease>
+    fn query_note(lease: ConnLease, id: str) -> str
+    fn release(move lease: ConnLease)
+}
+
 pub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {
     // TODO: acquire lease, query_note, release move lease on every path
+    let _ = note_id
     .None
 }`,
       solutionCode: `namespace notes_api
+
+pub linear struct ConnLease {
+    id: u64
+}
+
+pub service PgPool {
+    fn acquire() -> Option<ConnLease>
+    fn query_note(lease: ConnLease, id: str) -> str
+    fn release(move lease: ConnLease)
+}
 
 pub fn load_non_empty(note_id: str) -> Option<str> needs { PgPool } {
     let .Some(lease) = PgPool.acquire() else {
@@ -1355,13 +1423,53 @@ PgPool.release(move lease)`,
       goal: 'Write `fetch_with_status(client_key: str, note_id: str) -> u16 needs { Limiter, NoteCache, PgPool }` that returns `429` if rate-limited, `200` on cache hit or successful DB load (caching the result and releasing `move lease`), and `503` if the pool is busy.',
       starterCode: `namespace notes_api
 
+pub linear struct ConnLease {
+    id: u64
+}
+
+pub service Limiter {
+    fn allow(key: str) -> bool
+}
+
+pub service NoteCache {
+    fn get(id: str) -> Option<str>
+    fn put(id: str, body: str)
+}
+
+pub service PgPool {
+    fn acquire() -> Option<ConnLease>
+    fn query_note(lease: ConnLease, id: str) -> str
+    fn release(move lease: ConnLease)
+}
+
 pub fn fetch_with_status(client_key: str, note_id: str) -> u16
     needs { Limiter, NoteCache, PgPool }
 {
     // TODO: 429 on rate limit, 200 on cache hit or DB load, 503 on pool busy
+    let _ = client_key
+    let _ = note_id
     503
 }`,
       solutionCode: `namespace notes_api
+
+pub linear struct ConnLease {
+    id: u64
+}
+
+pub service Limiter {
+    fn allow(key: str) -> bool
+}
+
+pub service NoteCache {
+    fn get(id: str) -> Option<str>
+    fn put(id: str, body: str)
+}
+
+pub service PgPool {
+    fn acquire() -> Option<ConnLease>
+    fn query_note(lease: ConnLease, id: str) -> str
+    fn release(move lease: ConnLease)
+}
 
 pub fn fetch_with_status(client_key: str, note_id: str) -> u16
     needs { Limiter, NoteCache, PgPool }
@@ -1527,11 +1635,27 @@ let html = "<h1>$safe_title</h1>"`,
       goal: 'Write `render_status_badge(label: str, healthy: bool) -> str` that escapes `label` using `escape_html`, chooses class `"ok"` when `healthy` is true or `"down"` otherwise, and returns `<span class="badge ok">...</span>`.',
       starterCode: `namespace notes_api
 
+pub fn escape_html(raw: str) -> str {
+    let s = raw.replace("&", "&amp;")
+    let s = s.replace("<", "&lt;")
+    let s = s.replace(">", "&gt;")
+    s.replace("\\"", "&quot;")
+}
+
 pub fn render_status_badge(label: str, healthy: bool) -> str {
     // TODO: escape label, pick "ok" or "down", return <span> HTML
+    let _ = label
+    let _ = healthy
     ""
 }`,
       solutionCode: `namespace notes_api
+
+pub fn escape_html(raw: str) -> str {
+    let s = raw.replace("&", "&amp;")
+    let s = s.replace("<", "&lt;")
+    let s = s.replace(">", "&gt;")
+    s.replace("\\"", "&quot;")
+}
 
 pub fn render_status_badge(label: str, healthy: bool) -> str {
     let safe = escape_html(label)
@@ -1584,8 +1708,8 @@ pub fn render_status_badge(label: str, healthy: bool) -> str {
         headers: ['Package', 'Role', 'Operational benefit'],
         rows: [
           ['pkg/config', 'Merges .env and TOML settings', 'Keeps secret values redacted out of error messages'],
-          ['pkg/log, pkg/otel.http', 'Routes std.Log to stderr, files, memory, or OTLP/HTTP', 'Swap to memory sink in unit tests'],
-          ['pkg/metrics', 'Prometheus counters, gauges, and histograms', 'Expose /metrics for scraping and alerting'],
+          ['pkg/log, pkg/otel.http', 'Routes std.Log (`std.log.Record`) to stderr, files, memory, or OTLP/HTTP', 'Swap to memory sink in unit tests'],
+          ['pkg/metrics', 'Prometheus counters, gauges, and histograms (`Registry.register`)', 'Expose /metrics for scraping and alerting'],
           ['pkg/otel', 'OpenTelemetry distributed tracing spans', 'Correlate HTTP handlers with DB queries'],
         ],
       },
@@ -1671,10 +1795,20 @@ dbg("token=" + cfg.api_token)`,
       goal: 'Write `record_request(route: str, status: u16) needs { std.Log, PageMetrics }` that calls `PageMetrics.inc_render(route)` and logs `"route=$route status=$status"` with `std.Log.info`.',
       starterCode: `namespace notes_api
 
+pub service PageMetrics {
+    fn inc_render(route: str)
+}
+
 pub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {
     // TODO: increment PageMetrics and emit std.Log.info
+    let _ = route
+    let _ = status
 }`,
       solutionCode: `namespace notes_api
+
+pub service PageMetrics {
+    fn inc_render(route: str)
+}
 
 pub fn record_request(route: str, status: u16) needs { std.Log, PageMetrics } {
     PageMetrics.inc_render(route)
@@ -1750,13 +1884,22 @@ pub service KvStore {
     fn get(key: str) -> Option<str>
 }
 
+priv fn drop_kv(move m: std.sync.Mutex<Map<str, str>>) {
+    let _ = std.sync.Mutex.into_inner(move m)
+}
+
 pub layer KvStore.Memory: KvStore {
-    let entries: Map<str, str> = Map.new()
+    let entries: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())
+    defer drop_kv(move entries)
     fn put(key: str, val: str) {
-        entries.insert(key.clone(), val.clone())
+        entries.with { mut m =>
+            m.insert(key.clone(), val.clone())
+        }
     }
     fn get(key: str) -> Option<str> {
-        entries.lookup(key)
+        entries.with { mut m =>
+            m.lookup(key)
+        }
     }
 }
 
@@ -1765,7 +1908,7 @@ pub fn save_timestamped(key: str, body: str) -> str
 {
     let ts = ClockSource.now_ms()
     let packed = "$ts:$body"
-    KvStore.put(key, packed.clone())
+    KvStore.put(key, packed)
     packed
 }
 
@@ -1838,11 +1981,94 @@ test "save_timestamped is deterministic without Postgres or Redis" {
       goal: 'Write a `test` block that provides `KvStore.Memory` and `ClockSource.Fixed`, calls `save_timestamped("note-1", "hi")`, asserts the returned string equals `"1700000000000:hi"`, and asserts `KvStore.get("note-1")` returns `.Some("1700000000000:hi")`.',
       starterCode: `namespace notes_api
 
+pub service ClockSource {
+    fn now_ms() -> u64
+}
+
+pub layer ClockSource.Fixed: ClockSource {
+    fn now_ms() -> u64 { 1_700_000_000_000 }
+}
+
+pub service KvStore {
+    fn put(key: str, val: str)
+    fn get(key: str) -> Option<str>
+}
+
+priv fn drop_kv(move m: std.sync.Mutex<Map<str, str>>) {
+    let _ = std.sync.Mutex.into_inner(move m)
+}
+
+pub layer KvStore.Memory: KvStore {
+    let entries: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())
+    defer drop_kv(move entries)
+    fn put(key: str, val: str) {
+        entries.with { mut m =>
+            m.insert(key.clone(), val.clone())
+        }
+    }
+    fn get(key: str) -> Option<str> {
+        entries.with { mut m =>
+            m.lookup(key)
+        }
+    }
+}
+
+pub fn save_timestamped(key: str, body: str) -> str
+    needs { KvStore, ClockSource }
+{
+    let ts = ClockSource.now_ms()
+    let packed = "$ts:$body"
+    KvStore.put(key, packed)
+    packed
+}
+
 test "deterministic timestamped save" {
     // TODO: provide KvStore.Memory and ClockSource.Fixed
     // TODO: call save_timestamped("note-1", "hi") and assert result and stored value
+    assert true
 }`,
       solutionCode: `namespace notes_api
+
+pub service ClockSource {
+    fn now_ms() -> u64
+}
+
+pub layer ClockSource.Fixed: ClockSource {
+    fn now_ms() -> u64 { 1_700_000_000_000 }
+}
+
+pub service KvStore {
+    fn put(key: str, val: str)
+    fn get(key: str) -> Option<str>
+}
+
+priv fn drop_kv(move m: std.sync.Mutex<Map<str, str>>) {
+    let _ = std.sync.Mutex.into_inner(move m)
+}
+
+pub layer KvStore.Memory: KvStore {
+    let entries: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())
+    defer drop_kv(move entries)
+    fn put(key: str, val: str) {
+        entries.with { mut m =>
+            m.insert(key.clone(), val.clone())
+        }
+    }
+    fn get(key: str) -> Option<str> {
+        entries.with { mut m =>
+            m.lookup(key)
+        }
+    }
+}
+
+pub fn save_timestamped(key: str, body: str) -> str
+    needs { KvStore, ClockSource }
+{
+    let ts = ClockSource.now_ms()
+    let packed = "$ts:$body"
+    KvStore.put(key, packed)
+    packed
+}
 
 test "deterministic timestamped save" {
     provide { KvStore.Memory, ClockSource.Fixed } {
@@ -1969,10 +2195,19 @@ blood test --replay <TOKEN> --trace`,
       goal: 'Write a `test "sse frame always ends with blank line"` block that calls `format_sse("ping", "ok")` and asserts both `.starts_with("event: ping")` and `.ends_with("\\n\\n")` so `assertless_test` passes cleanly.',
       starterCode: `namespace notes_api
 
+pub fn format_sse(event: str, data: str) -> str {
+    "event: $event\\ndata: $data\\n\\n"
+}
+
 test "sse frame always ends with blank line" {
     // TODO: call format_sse("ping", "ok") and assert prefix and suffix invariants
+    assert true
 }`,
       solutionCode: `namespace notes_api
+
+pub fn format_sse(event: str, data: str) -> str {
+    "event: $event\\ndata: $data\\n\\n"
+}
 
 test "sse frame always ends with blank line" {
     let frame = format_sse("ping", "ok")
@@ -2013,7 +2248,7 @@ test "sse frame always ends with blank line" {
         kind: 'prose',
         heading: 'The honest architecture for Blood on Cloudflare Workers',
         body: [
-          'Cloudflare Workers run inside V8 isolates, not Linux containers with raw TCP sockets. Do not run `pkg/http`\'s socket listener inside a Worker, and do not target `wasm32-wasip1` (in Blood 0.0.26, `wasm32-wasip1` links only zero-syscall code anyway).',
+          'Cloudflare Workers run inside V8 isolates, not Linux containers with raw TCP sockets. Do not run `pkg/http`\'s socket listener inside a Worker, and do not target `wasm32-wasip1` (in Blood 0.0.30, `wasm32-wasip1` only supports `std.sys.Stdio`).',
           'Instead, pair a thin JavaScript ES Module Worker with a pure Blood `.wasm` library compiled with `--target wasm32-unknown-unknown --emit cdylib`. Cloudflare handles public TLS, HTTP/3, KV, and D1; Blood handles zero-GC validation, JSON decoding, rendering, or SQLite reads via `bsqlite.cabi`.',
         ],
       },
@@ -2072,7 +2307,7 @@ pub fn handle_route(path: [u8], mut out_buf: [u8]) -> u32 {
     if path.eq(b"/api/health") {
         copy_bytes(b"{\\"ok\\":true,\\"runtime\\":\\"blood-wasm\\"}", mut out_buf)
     } else if path.eq(b"/api/version") {
-        copy_bytes(b"{\\"blood\\":\\"0.0.26\\",\\"gc\\":false}", mut out_buf)
+        copy_bytes(b"{\\"blood\\":\\"0.0.30\\",\\"gc\\":false}", mut out_buf)
     } else {
         copy_bytes(b"{\\"error\\":\\"not_found\\"}", mut out_buf)
     }
@@ -2145,7 +2380,7 @@ pub fn ping_len(path: [u8]) -> u32 {
     }
 }`,
         explanation:
-          'In Blood 0.0.26, `[u8]` slices compare with `.eq(...)` and numeric conversions use `.to_u32()` instead of `as`.',
+          'In Blood 0.0.30, `[u8]` slices compare with `.eq(...)` and numeric conversions use `.to_u32()` instead of `as`.',
         mustInclude: ['path.eq(b"/ping")', '.to_u32()'],
         mustExclude: ['path == b"/ping"', ' as u32'],
       },
@@ -2362,6 +2597,12 @@ try {
   e.blood_free(ptr, len)
 }`,
         note: 'JavaScript treats Wasm `u32` returns as signed 32-bit integers (`>>> 0` fixes sign), and `memory.grow` detaches earlier `ArrayBuffer` views.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Wasm trap retirement (Blood 0.0.27+)',
+        body: 'If an exported Blood function traps, Blood retires that Wasm instance and rejects any re-entry into `@export`s or `blood_alloc`/`blood_free`. Do not reuse a trapped instance or call `blood_free` on it—catch escaping Wasm `RuntimeError`s, drop the cached `instance`, and instantiate a fresh one on the next request.',
       },
     ],
     quiz: [

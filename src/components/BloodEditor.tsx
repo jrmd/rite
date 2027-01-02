@@ -38,7 +38,7 @@ function renderInlineBackticks(text: string) {
 export function BloodEditor({
   value,
   onChange,
-  label = 'Blood 0.0.26',
+  label = 'Blood 0.0.30',
   minHeight = 152,
   placeholder = '// Write Blood code here',
   readOnly = false,
@@ -257,7 +257,7 @@ export function BloodEditor({
           {issues.length === 0 ? (
             <div className="flex items-center gap-2 px-3.5 py-2 text-[11px] text-[#a8a195]">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#d1bc8c] shrink-0" />
-              <span>No 0.0.26 pitfall diagnostics detected.</span>
+              <span>No 0.0.30 pitfall diagnostics detected.</span>
             </div>
           ) : (
             <ul className="divide-y divide-[#262626]">

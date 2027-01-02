@@ -1,6 +1,6 @@
 namespace academy
 
-// Pure Blood 0.0.26 HTTP/1.1 + Static SPA + REST API + Live SSE Server!
+// Pure Blood 0.0.30 HTTP/1.1 + Static SPA + REST API + Live SSE Server!
 // Zero FFI, zero external packages, native TCP via std.sys.Net, concurrent
 // connections via std.tasks.scope + std.sync.Shared<std.sync.Mutex<EventHub>>.
 
@@ -397,7 +397,7 @@ priv fn handle_connection(
         let resp = HealthResp {
             ok: true,
             mode: "local",
-            runtime: "blood 0.0.26",
+            runtime: "blood 0.0.30",
             bloodVersion: bver.clone(),
             challengeCount: manifest.challenges.len(),
             hasDist: has_dist,
@@ -594,7 +594,7 @@ pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
 
     let url = "http://127.0.0.1:$port/?token=$token"
     std.sys.Stdio.eprintln("")
-    std.sys.Stdio.eprintln("RITE  native blood 0.0.26 host")
+    std.sys.Stdio.eprintln("RITE  native blood 0.0.30 host")
     std.sys.Stdio.eprintln("  Website   $url")
     std.sys.Stdio.eprintln("  API       http://127.0.0.1:$port/api")
     std.sys.Stdio.eprintln("  SSE       http://127.0.0.1:$port/api/events")
@@ -615,7 +615,7 @@ pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
         let _ = try { std.sys.run_bytes(open_cmd, 4096)? }
     }
 
-    let listen_raw = std.os.into_raw(move listener)
+    defer std.sys.Net.close_quiet(move listener)
     let workers: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
     scope(max_concurrency = 16) {
         for _w in 0..12 {
@@ -623,13 +623,11 @@ pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
                 let h_share = hub.share()
                 defer std.sync.Shared.release_mutex<EventHub>(move h_share)
                 loop (accepted: u64 = 0) {
-                    let lfd = std.os.from_raw(listen_raw)
                     let conn_res: Result<std.os.Fd, std.sys.IoError> = try {
-                        .Ok(std.sys.Net.accept(lfd)?)
+                        .Ok(std.sys.Net.accept(listener)?)
                     } catch {
                         e => .Err(e),
                     }
-                    let _ = std.os.into_raw(move lfd)
                     match move conn_res {
                         .Ok(conn) => {
                             handle_connection(move conn, cfg, token, bver, blood_bin, h_share)
@@ -645,8 +643,6 @@ pub fn serve_local(cfg: Config, port: u16, auto_open: bool) -> u8
             std.tasks.Task.join_ok(move wt)
         }
     }
-    let final_lfd = std.os.from_raw(listen_raw)
-    std.sys.Net.close_quiet(move final_lfd)
     0
 }
 

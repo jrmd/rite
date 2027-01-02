@@ -93,7 +93,7 @@ const CORE_COMMANDS: CommandSpec[] = [
     ok: true,
     meta: 'finish gate',
     output: [
-      { text: 'checking package app (0.0.26)', tone: 'muted' },
+      { text: 'checking package app (0.0.30)', tone: 'muted' },
       { text: '  types & refinements .... ok', tone: 'stone' },
       { text: '  ownership & views ...... ok (zero-rc certified)', tone: 'stone' },
       { text: '  effects & providers .... ok (Host wired in main)', tone: 'stone' },
@@ -115,7 +115,7 @@ const CORE_COMMANDS: CommandSpec[] = [
       { text: '  hint: re-run with `blood lint --fix --dry-run`', tone: 'muted' },
       { text: 'summary: 0 errors, 1 warning (pass --dead for unused items)', tone: 'bone' },
     ],
-    note: '`blood lint` enforces Blood 0.0.26 idioms (dot-call methods, lexicon naming rules, dead code via `--dead`). It leaves files untouched unless `--fix` is explicit.',
+    note: '`blood lint` enforces Blood 0.0.30 idioms (dot-call methods, lexicon naming rules, dead code via `--dead`). It leaves files untouched unless `--fix` is explicit.',
   },
   {
     id: 'build-wasm',
@@ -131,7 +131,7 @@ const CORE_COMMANDS: CommandSpec[] = [
       { text: 'wrote .blood/out/wasm32-unknown-unknown/app.wasm (18.4 KB)', tone: 'bone' },
       { text: 'ok: zero-rc runtime, linear memory export ready', tone: 'ok' },
     ],
-    note: 'Blood cross-compiles cleanly to `wasm32-unknown-unknown` with `Clang 16+`. Note that `dbg(expr)` is silently discarded on Wasm targets.',
+    note: 'Blood cross-compiles cleanly to `wasm32-unknown-unknown` (`Clang 16+`, or `Clang 18+` / `Apple Clang 17+` on non-Windows arm64). Note that `dbg(expr)` is silently discarded on Wasm targets.',
   },
   {
     id: 'guide-std',
@@ -160,10 +160,10 @@ const CORE_COMMANDS: CommandSpec[] = [
     ok: true,
     meta: 'packages',
     output: [
-      { text: 'resolved pkg/http (0.0.26 std-bundled)', tone: 'muted' },
+      { text: 'resolved pkg/http (0.0.30 std-bundled)', tone: 'muted' },
       { text: 'updated package.blood: added Dep { name: "http", ... }', tone: 'bone' },
-      { text: 'updated blood.lock (sha256 verified)', tone: 'stone' },
-      { text: 'note: pkg/http/tls is unaudited in 0.x (not for production)', tone: 'crimson' },
+      { text: 'updated package.lock (sha256 verified)', tone: 'stone' },
+      { text: 'note: provide tls.awslc (allow_ffi) for real apps or tls.Unaudited for tests', tone: 'crimson' },
       { text: 'ok: run `blood map --sig \'http.*\'` to inspect public API', tone: 'ok' },
     ],
     note: 'Blood includes rich packages (`pkg/http`, `pkg/csv`, `pkg/sql`, `pkg/bsqlite`, `pkg/ui`, `pkg/regex`). Add a `Dep` instead of reimplementing.',
@@ -173,7 +173,7 @@ const CORE_COMMANDS: CommandSpec[] = [
 const EXTRA_COMMANDS: Record<string, { ok: boolean; output: OutLine[]; note: string }> = {
   'blood --version': {
     ok: true,
-    output: [{ text: 'blood 0.0.26 (std-store synced)', tone: 'bone' }],
+    output: [{ text: 'blood 0.0.30 (std-store synced)', tone: 'bone' }],
     note: 'Version matches the paired `std-store` archive (`sysroot.k2`).',
   },
   'blood --help': {
@@ -248,7 +248,7 @@ function resolveCommand(raw: string): { ok: boolean; output: OutLine[]; note: st
         { text: `error: command \`${normalized}\` is not modeled in this simulator`, tone: 'err' },
         { text: `hint: try one of the 9 preset commands above, or type \`help\` (got verb \`${verb}\`)`, tone: 'muted' },
       ],
-      note: 'This sandbox models the core Blood 0.0.26 workflow commands. Click any preset pill or type `help` to see all supported commands.',
+      note: 'This sandbox models the core Blood 0.0.30 workflow commands. Click any preset pill or type `help` to see all supported commands.',
     }
   }
   return {
@@ -267,8 +267,8 @@ export function CliSim() {
       id: 1,
       command: 'blood --version',
       ok: true,
-      output: [{ text: 'blood 0.0.26 (std-store synced)', tone: 'bone' }],
-      note: 'Click any command below or type directly into the prompt to explore the Blood 0.0.26 CLI workflow.',
+      output: [{ text: 'blood 0.0.30 (std-store synced)', tone: 'bone' }],
+      note: 'Click any command below or type directly into the prompt to explore the Blood 0.0.30 CLI workflow.',
     },
   ])
   const [input, setInput] = useState('')
@@ -380,7 +380,7 @@ export function CliSim() {
         id: nextId.current++,
         command: 'blood --version',
         ok: true,
-        output: [{ text: 'blood 0.0.26 (std-store synced)', tone: 'bone' }],
+        output: [{ text: 'blood 0.0.30 (std-store synced)', tone: 'bone' }],
         note: 'Terminal cleared. Click a preset or type a Blood command to inspect its output.',
       },
     ])
@@ -410,7 +410,7 @@ export function CliSim() {
             CLI Simulator
           </span>
           <span className="border border-[#262626] bg-[#0a0a0a] px-1.5 py-0.5 text-[10px] text-[#a8a195]">
-            blood 0.0.26
+            blood 0.0.30
           </span>
         </div>
 

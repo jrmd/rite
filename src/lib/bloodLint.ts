@@ -1,4 +1,4 @@
-// Client-side Blood 0.0.26 pitfall & idiom linter (mirrors real compiler rules)
+// Client-side Blood 0.0.30 pitfall & idiom linter (mirrors real compiler rules)
 
 export interface LintIssue {
   line: number
@@ -147,6 +147,38 @@ const RULES: LintRule[] = [
     severity: 'error',
     regex: /\b(log\.otlp|ui\.inbox(\.darwin)?)\b/,
     message: '`log.otlp` moved to `otel.http` and `ui.inbox` / `ui.inbox.darwin` were removed in 0.0.26 (use `std.sync.Channel<T>`).',
+  },
+  {
+    code: 'syntax_error',
+    severity: 'error',
+    regex: /\bpub\s+impl\b/,
+    message: '`pub impl` is rejected in 0.0.29+. Write bare `impl` (and omit `pub`/`priv` on `impl` methods and `layer` ops).',
+    fixLabel: 'Remove `pub` from `impl`',
+    applyFix: (s) => s.replace(/\bpub\s+impl\b/g, 'impl'),
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\b(crypto|tls)\.openssl\b/,
+    message: '`crypto.openssl` and `tls.openssl` were removed in 0.0.28. Use `crypto.awslc` / `tls.awslc` (`allow_ffi: true`) for real apps, or `*.Unaudited` for tests.',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\bhttp\.ClientTls\b/,
+    message: '`http.ClientTls` was removed in 0.0.27. Provide a `tls.Tls` layer (`tls.awslc.Sys, tls.awslc.Live`, `tls.Unaudited`, or `tls.Disabled`).',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\.editor_(in|styled|in_styled)\s*\(/,
+    message: '`v.editor_in` / `v.editor_styled` were removed in 0.0.29. Call `v.editor(key, label, s, owner, ui.EditorSpec { ... }, send)`.',
+  },
+  {
+    code: 'unbound_name',
+    severity: 'error',
+    regex: /\blog\.Owned(Record|Field|Value)\b/,
+    message: '`log.OwnedRecord`, `OwnedField`, and `OwnedValue` moved to `std.log.Record`, `std.log.OwnedField`, and `std.log.Value` in 0.0.29.',
   },
 ]
 

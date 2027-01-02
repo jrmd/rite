@@ -1,6 +1,6 @@
 namespace academy
 
-// Pure Blood 0.0.26 types & JSON helpers for Blood Academy CLI + local host.
+// Pure Blood 0.0.30 types & JSON helpers for Blood Academy CLI + local host.
 
 @derive(std.Json)
 pub struct StepResult {

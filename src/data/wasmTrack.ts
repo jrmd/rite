@@ -28,7 +28,7 @@ export const WASM_TRACK: Lesson[] = [
         heading: 'Always target wasm32-unknown-unknown',
         body: [
           'Blood compiles to WebAssembly via LLVM and links with `wasm-ld`. For browsers, canvas apps, and custom hosts, pass `--target wasm32-unknown-unknown` (or its short alias `wasm32`).',
-          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`): in Blood 0.0.26 it links only syscall-free code, so even printing fails. Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive.',
+          'Avoid `wasm32-wasip1` (and aliases `wasi` or `wasip1`) for browser or edge apps: in Blood 0.0.30, WASI links `std.sys.Stdio` only (no browser APIs or sockets). Add `--emit cdylib` when building a library for JavaScript so Blood automatically passes `--export-memory` and keeps your `@export` symbols alive (note: `--rt-prefix` is native-only and rejected on WebAssembly targets).',
         ],
       },
       {
@@ -37,7 +37,7 @@ export const WASM_TRACK: Lesson[] = [
         headers: ['Flag or Env Var', 'Default', 'What it controls'],
         rows: [
           ['--target wasm32-unknown-unknown', 'native host', 'Compiles to bare 32-bit Wasm (short alias: `wasm32`). Standard target for browsers and embedded hosts.'],
-          ['--target wasm32-wasip1', 'n/a', 'Links only code with zero syscalls. Even basic printing fails to link, so skip it.'],
+          ['--target wasm32-wasip1', 'n/a', 'Supports `std.sys.Stdio` only (no browser DOM/sockets). Skip for browser and custom hosts.'],
           ['--emit cdylib', 'exe', 'Emits a library `.wasm` module and automatically passes `--export-memory` to `wasm-ld`.'],
           ['BLOOD_CPU=-mno-simd128', 'SIMD128 on', 'Disables WebAssembly SIMD128 instructions for legacy engines or minimal interpreters.'],
         ],
@@ -61,7 +61,7 @@ BLOOD_CPU=-mno-simd128 blood build lib --target wasm32-unknown-unknown --emit cd
         kind: 'compare',
         title: 'Choosing the right Wasm target',
         avoidLabel: 'Avoid: WASI target without cdylib',
-        avoid: `# Fails on any syscall, even basic printing
+        avoid: `# WASI supports Stdio only — wrong target for browser cdylibs
 blood build lib --target wasm32-wasip1 -o lib.wasm`,
         preferLabel: 'Prefer: wasm32-unknown-unknown + --emit cdylib',
         prefer: `# Exports @export functions and linear memory cleanly
@@ -73,16 +73,16 @@ blood build lib --target wasm32-unknown-unknown --emit cdylib -o lib.wasm`,
       {
         kind: 'choice',
         id: 'wasm-setup-q1',
-        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.26?',
+        prompt: 'Why should browser and custom-host builds use `wasm32-unknown-unknown` instead of `wasm32-wasip1` in Blood 0.0.30?',
         options: [
           '`wasm32-wasip1` disables SIMD128 instructions permanently.',
-          '`wasm32-wasip1` links only code that makes zero system calls, so even printing fails.',
+          '`wasm32-wasip1` only provides WASI `std.sys.Stdio`, whereas browsers and custom hosts need a bare `--emit cdylib` module.',
           '`wasm32-wasip1` cannot compile `u32` return types.',
           '`wasm32-wasip1` only runs on Windows.',
         ],
         answerIndex: 1,
         explanation:
-          'In Blood 0.0.26, `wasm32-wasip1` links only syscall-free code; even printing fails to link. Use `wasm32-unknown-unknown` for browsers and custom hosts.',
+          'In Blood 0.0.30, `wasm32-wasip1` only supports `std.sys.Stdio`. Use `wasm32-unknown-unknown --emit cdylib` for browsers and custom hosts.',
       },
       {
         kind: 'fix',
@@ -550,7 +550,13 @@ try {
 } finally {
   e.blood_free(ptr, bytes.length)
 }`,
-        note: 'Wrap every `blood_alloc` in `try { ... } finally { e.blood_free(ptr, byteLen) }` so JS exceptions never leak linear memory.',
+        note: 'Free `blood_alloc` buffers on normal completion; if a Wasm export traps, discard and recreate the instance instead of calling `blood_free` on a retired instance.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Trap retirement on wasm32 (Blood 0.0.27+)',
+        body: 'After an escaping Wasm trap, Blood retires the instance and rejects re-entry into framed `@export`s and `blood_alloc`/`blood_free` (preserving the first trap record). Never call `blood_free` unconditionally in `finally` after a trapped export—it will re-trap and mask the original error. Guard cleanup on non-trapping paths and recreate the instance on trap.',
       },
       {
         kind: 'lab',
@@ -745,7 +751,7 @@ Package {
         common: Link { ld_flags: ["--allow-undefined"] }
     }
 }`,
-        note: 'Callers that depend on an external FFI package opt in with `Dep { allow_ffi: true }` or a root `Grant { via, allow_ffi: true }`.',
+        note: 'Callers that depend on an external FFI package opt in with `Dep { allow_ffi: true }` or a root `Grant { via, source, allow_ffi: true }`.',
       },
     ],
     quiz: [
@@ -781,6 +787,14 @@ Package {
     challenge: {
       title: 'Thin browser CanvasHost bridge',
       goal: 'Declare `extern service CanvasHost` with `log_msg` and `draw_circle`, then write `@export("tick_and_draw")` that guards an empty message slice.',
+      packageBlood: `Package {
+    name: "wasm_host_imports"
+    ffi: Ffi {
+        symbols: ["js_log_msg", "js_draw_circle", "tick_and_draw"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}
+`,
       starterCode: `namespace canvas_bridge
 
 pub extern service CanvasHost {
@@ -924,6 +938,14 @@ pub fn render_frame(pixels: [u8], w: u32, h: u32) needs { BlitHost } {
     challenge: {
       title: 'Guard zero-sized frames before blitting',
       goal: 'Declare `extern service FrameHost` with `upload(ptr: Option<std.ffi.Ptr<u8>>, len: std.ffi.CSize)` and export `clear_if_empty(w: u32, h: u32)` passing `.None` when `w == 0 || h == 0`.',
+      packageBlood: `Package {
+    name: "wasm_unsafe_ptrs"
+    ffi: Ffi {
+        symbols: ["js_upload", "clear_if_empty"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}
+`,
       starterCode: `namespace frame_host
 
 pub extern service FrameHost {
@@ -1341,7 +1363,7 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { gap: 10.0, pad: ui.Insets.all(16.0) }) { mut v =>
-        v.label("clicks", "Clicks: \${s.clicks}")
+        v.label("Clicks: \${s.clicks}")
         ui.kit.switch(mut v, "sound", "Sound FX", s.sound_on, Msg.ToggleSound, .Dark)
         v.button("reset", "Reset", Msg.Reset)
     }
@@ -1380,7 +1402,7 @@ test "toggle_ui updates state headlessly" {
         avoid: `pub fn draw(s: State, mut v: ui.View<Msg>) {
     // Runs on every repaint and breaks headless tests!
     play_click_sound()
-    v.label("status", "Clicked")
+    v.label("Clicked")
 }`,
         preferLabel: 'Prefer: emit a Msg and handle effects in on',
         prefer: `pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -1432,6 +1454,18 @@ test "toggle_ui updates state headlessly" {
     challenge: {
       title: 'Build a reusable pkg/ui counter core',
       goal: 'Implement `State`, `Msg { Inc, Reset }`, `draw`, and `on` using `@derive(Copy)` and `v.col("c", ui.Box { gap: 8.0 })`.',
+      packageBlood: `Package {
+    name: "wasm_ui_core"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace counter_core
 
 @derive(Copy, Eq)
@@ -1444,10 +1478,15 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     // Render count label plus +1 and Reset buttons
+    let _ = s
+    let _ = v
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     // Handle Msg.Inc and Msg.Reset
+    let _ = s
+    let _ = msg
+    let _ = _cmds
 }`,
       solutionCode: `namespace counter_core
 
@@ -1461,7 +1500,7 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("c", ui.Box { gap: 8.0 }) { mut v =>
-        v.label("val", "Count: \${s.count}")
+        v.label("Count: \${s.count}")
         v.button("inc", "+1", Msg.Inc)
         v.button("rst", "Reset", Msg.Reset)
     }
@@ -1549,7 +1588,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Mac => "Press Cmd+Q to quit"
             .Linux => "Press Ctrl+Q to quit"
         }
-        v.label("hint", hint)
+        v.label(hint)
         ui.kit.switch(mut v, "sound", "Sound FX", s.sound_on, Msg.ToggleSound, .Dark)
         match s.os {
             .Web => if !s.audio_ready { v.button("unlock", "Enable Audio", Msg.UnlockAudio) }
@@ -1570,12 +1609,17 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-pub fn make_web_app() -> ui.App<Msg> {
-    ui.App.new(State { os: .Web }, draw, on)
+impl ui.App<Msg> for State {
+    fn draw(s: State, mut v: ui.View<Msg>) {
+        draw(s, mut v)
+    }
+    fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        on(mut s, move msg, mut cmds)
+    }
 }`,
         highlights: [
           { line: 26, note: 'Browsers block Web Audio until a user click/tap; triggering unlock via `Msg.UnlockAudio` respects autoplay rules.' },
-          { line: 45, note: '`ui.web.Surface<Msg>` drives this exact `ui.App<Msg>` via `ui.dispatch(mut surface.window, mut app, msg)`.' },
+          { line: 45, note: 'Implement bare `impl ui.App<Msg> for State` (never `pub impl`) so `ui.web.Surface<Msg>` can step your app directly.' },
         ],
       },
       {
@@ -1616,8 +1660,20 @@ pub fn make_web_app() -> ui.App<Msg> {
       },
     ],
     challenge: {
-      title: 'Cross-platform counter with web_app() entry',
-      goal: 'Adapt a counter\'s shortcut hint with `match s.os { .Web => ..., .Mac => ..., .Linux => ... }` and expose `pub fn web_app() -> ui.App<Msg>` for `ui.web.Surface<Msg>`.',
+      title: 'Cross-platform counter implementing ui.App<Msg>',
+      goal: 'Adapt a counter\'s shortcut hint with `match s.os { .Web => ..., .Mac => ..., .Linux => ... }` and implement `impl ui.App<Msg> for State` so `ui.web.Surface<Msg>` can drive it.',
+      packageBlood: `Package {
+    name: "wasm_ui_web"
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+}
+`,
       starterCode: `namespace counter_web
 
 @derive(Copy, Eq)
@@ -1634,6 +1690,8 @@ pub struct State {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     // Match s.os and render hint + count + buttons
+    let _ = s
+    let _ = v
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
@@ -1643,7 +1701,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
 }
 
-// Add pub fn web_app() -> ui.App<Msg>`,
+// TODO: add impl ui.App<Msg> for State`,
       solutionCode: `namespace counter_web
 
 @derive(Copy, Eq)
@@ -1665,8 +1723,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Mac => "Cmd+R resets"
             .Linux => "Ctrl+R resets"
         }
-        v.label("note", note)
-        v.label("val", "Count: \${s.count}")
+        v.label(note)
+        v.label("Count: \${s.count}")
         v.button("inc", "+1", Msg.Inc)
         v.button("rst", "Reset", Msg.Reset)
     }
@@ -1679,13 +1737,18 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
 }
 
-pub fn web_app() -> ui.App<Msg> {
-    ui.App.new(State { os: .Web }, draw, on)
+impl ui.App<Msg> for State {
+    fn draw(s: State, mut v: ui.View<Msg>) {
+        draw(s, mut v)
+    }
+    fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        on(mut s, move msg, mut cmds)
+    }
 }`,
-      cliCommand: 'blood build counter_web --target wasm32-unknown-unknown --emit cdylib -o counter_web.wasm',
+      cliCommand: 'blood check && blood test',
       verifyHints: [
-        'Use leading-dot enum arms `.Web`, `.Mac`, `.Linux` inside `match s.os`.',
-        'Return `ui.App.new(State { os: .Web }, draw, on)` from `web_app()`.',
+        'Use leading-dot enum arms `.Web`, `.Mac`, `.Linux` inside `match s.os` and 1-arg `v.label(...)`.',
+        'Write bare `impl ui.App<Msg> for State` (without `pub impl`) delegating `draw` and `on`.',
       ],
     },
   },

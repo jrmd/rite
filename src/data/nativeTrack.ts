@@ -171,7 +171,7 @@ pub fn main() -> u8 {
       {
         kind: 'fix',
         id: 'native-manifest-window-q2',
-        prompt: 'Fix this `main` function (assuming your app already defines `State`, `draw`, and `on`) so it uses valid Blood 0.0.26 dot paths and provides the required window host service.',
+        prompt: 'Fix this `main` function (assuming your app already defines `State`, `draw`, and `on`) so it uses valid Blood 0.0.30 dot paths and provides the required window host service.',
         brokenCode: `pub fn main() -> u8 {
     ui::app::run("Notes", 400.0, 260.0, State {}, draw, on)
 }`,
@@ -950,7 +950,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
       verifyHints: [
         'Chain `.with_bg(ui.Color.from_rgb(0x181C22, 1.0))`, `.with_radius(10.0)`, and `.with_pad_all(12.0)` on `ui.Style.plain()`.',
         'Intern the style with `v.style(...)` inside `draw` and pass `style:` into `ui.Box`.',
-        'Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>` in 0.0.26) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`.',
+        'Unwrap `motion.Odometer.new(s.jobs, 3, 0.25)` (which returns `Option<motion.Odometer>`) and pair it with `ui.kit.NumberType.from_theme(.Dark, 20.0)` for `ui.kit.rolling_number`.',
       ],
     },
   },
@@ -1073,8 +1073,8 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
           ],
           [
             'Multiline editor',
-            '`v.editor(key, label, s: SharedDocument, owner)` / `v.editor_in`',
-            'Documents backed by `Scene.edit_document`, `mark_document`, `reconcile_document`',
+            '`v.editor(key, label, s, owner, spec: ui.EditorSpec, send)`',
+            'Documents backed by `SharedDocument` (`s.apply_change`), `Scene.edit_document`, `mark_document`, `reconcile_document`',
           ],
         ],
       },
@@ -1098,12 +1098,12 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         ],
         answerIndex: 1,
         explanation:
-          'Multiline editing uses `v.editor` / `v.editor_in` with `SharedDocument`, paired with `Scene.edit_document`, `mark_document`, and `reconcile_document`.',
+          'Multiline editing uses `v.editor(key, label, s, owner, ui.EditorSpec { ... }, send)` with `SharedDocument` and `s.apply_change`, paired with `Scene.edit_document`, `mark_document`, and `reconcile_document`.',
       },
       {
         kind: 'fix',
         id: 'native-cmds-inputs-q2',
-        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.26 brace closure.',
+        prompt: 'Replace the legacy pipe closure in `v.field` with a Blood 0.0.30 brace closure.',
         brokenCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, |txt| Msg.SetName { value: txt })`,
         hint: 'Write `{ txt => ... }` instead of `|txt| ...`.',
         solutionCode: `v.field("name", "Name", s.name, ui.FieldSpec {}, { txt => Msg.SetName { value: txt } })`,
@@ -1736,7 +1736,7 @@ pub fn run_workspace() -> u8 needs { ui.WindowHost, ui.desktop.Host } {
         kind: 'prose',
         heading: 'Deliver background completions through std.sync.Channel',
         body: [
-          'Blood 0.0.26 removed the separate `ui.inbox` package. Use `std.sync.Channel<T>` instead — a linear, thread-safe MPMC FIFO built directly into `std`. Create a bounded channel on the UI thread with `std.sync.Channel.new<JobResult>(16)`, borrow it into a worker inside `fork`, grab a producer handle with `ch.sink()`, and send results with `sink.try_send(...)`.',
+          'Use `std.sync.Channel<T>` (the old `ui.inbox` package was removed in 0.0.26) — a linear, thread-safe MPMC FIFO built directly into `std`. Create a bounded channel on the UI thread with `std.sync.Channel.new<JobResult>(16)`, borrow it into a worker inside `fork`, grab a producer handle with `ch.sink()`, and send results with `sink.try_send(...)`.',
           'Always consume the producer handle with `std.sync.Sink.release(move sink)` before returning. Once workers join, call `std.sync.Channel.close(ch)`, drain items with `while (ch.try_recv() is .Ok(item))`, and consume the channel with `std.sync.Channel.release(move ch)`.',
         ],
       },
@@ -1829,7 +1829,7 @@ while (ch.try_recv() is .Ok(item)) {
       {
         kind: 'choice',
         id: 'native-bg-inbox-q1',
-        prompt: 'What is the canonical Blood 0.0.26 primitive for delivering background task results back to the UI thread?',
+        prompt: 'What is the canonical Blood 0.0.30 primitive for delivering background task results back to the UI thread?',
         options: [
           'Mutating `State` directly inside `fork { ... }`',
           '`std.sync.Channel<T>` paired with `ch.sink()` and `try_recv()`',
@@ -1838,7 +1838,7 @@ while (ch.try_recv() is .Ok(item)) {
         ],
         answerIndex: 1,
         explanation:
-          'In Blood 0.0.26 (`ui.inbox` was removed), `std.sync.Channel<T>` is the built-in linear MPMC mailbox for sending owned results safely between workers and the UI thread.',
+          'In Blood 0.0.30, `std.sync.Channel<T>` is the built-in linear MPMC mailbox for sending owned results safely between workers and the UI thread (`ui.inbox` was retired).',
       },
       {
         kind: 'choice',
@@ -2075,6 +2075,7 @@ pub fn start(cols: u16, rows: u16, caps: terminal.Caps, cfg: tui.RunConfig) -> t
     grants: [
         Grant {
             via: ["tui", "terminal"]
+            source: .Blood
             caps: [.Env]
             allow_ffi: true
         }
